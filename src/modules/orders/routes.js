@@ -2,23 +2,26 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ORDER_STATUSES } from '../../models/index.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
-import { objectId, point } from '../../lib/validation.js';
+import { objectId, point, withAliases } from '../../lib/validation.js';
 import { changeStatus, createOrder, getOrderFor } from './service.js';
 
-const createSchema = z.object({
-  restaurant_id: objectId,
-  items: z
-    .array(
-      z.object({
-        name: z.string().trim().min(1).max(200),
-        qty: z.number().int().min(1).max(100).default(1),
-        price: z.number().positive().max(100_000),
-      })
-    )
-    .min(1)
-    .max(50),
-  drop: point.optional(),
-});
+const itemSchema = withAliases(
+  { quantity: 'qty' },
+  z.object({
+    name: z.string().trim().min(1).max(200),
+    qty: z.number().int().min(1).max(100).default(1),
+    price: z.number().positive().max(100_000),
+  })
+);
+
+const createSchema = withAliases(
+  { restaurantId: 'restaurant_id', drop_location: 'drop', dropLocation: 'drop' },
+  z.object({
+    restaurant_id: objectId,
+    items: z.array(itemSchema).min(1).max(50),
+    drop: point.optional(),
+  })
+);
 
 const idempotencyKey = z.object({
   'Idempotency-Key': z.string({ error: 'header is required' }).trim().min(1).max(200),
