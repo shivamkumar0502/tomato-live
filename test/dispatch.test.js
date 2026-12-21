@@ -176,8 +176,9 @@ test('READY through the API reaches the nearest rider, then moves on after the t
   assert.equal((await accept(riders[1], offer.offer_id)).status, 200);
 });
 
-test('an order whose job was lost is found by the sweep', async () => {
+test('an order whose job was lost is found by the sweep, even behind a broken order', async () => {
   const { riders, readyOrder } = await newCity(1);
+  await Order.updateOne({ _id: await readyOrder() }, { $unset: { pickupLocation: 1 } });
   await readyOrder(); // straight into the database: no job was ever queued
   await until(async () => (await offers(riders[0])).length === 1);
 });

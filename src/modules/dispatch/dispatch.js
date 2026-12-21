@@ -40,8 +40,10 @@ export function createDispatch({
     const order = await Order.findById(orderId).lean();
     if (!order || order.status !== 'READY' || order.riderId || order.offerId) return null;
 
-    const { lat, lng } = order.pickupLocation;
-    const nearby = (await locations.nearby({ lat, lng, radiusKm, limit: 200 })).map((r) => r.rider_id);
+    const { lat, lng } = order.pickupLocation ?? {};
+    // Without a pickup point nobody can be near it. Treat it like "no rider found".
+    const nearby =
+      lat == null ? [] : (await locations.nearby({ lat, lng, radiusKm, limit: 200 })).map((r) => r.rider_id);
     if (nearby.length > 0) {
       const [free, history] = await Promise.all([
         User.find({ _id: { $in: nearby }, ...hasFreeSlot }).select('_id').lean(),
@@ -77,19 +79,30 @@ export function createDispatch({
     await offerToNextRider(String(offer.orderId));
   }
 
+  // One broken order must not stop the sweep for all the others.
+  async function each(docs, work) {
+    for (const { _id } of docs) {
+      try {
+        await work(String(_id));
+      } catch (err) {
+        console.error(`sweep skipped ${_id}:`, err.message);
+      }
+    }
+  }
+
   async function sweep() {
     const late = await Offer.find({ status: 'PENDING', expiresAt: { $lt: new Date(Date.now() - 1000) } })
       .limit(50)
       .select('_id')
       .lean();
-    for (const { _id } of late) await expire(String(_id));
+    await each(late, expire);
 
     const waiting = await Order.find({ status: 'READY', riderId: null, offerId: null })
       .sort({ lastTriedAt: 1, _id: 1 })
       .limit(10)
       .select('_id')
       .lean();
-    for (const { _id } of waiting) await offerToNextRider(String(_id));
+    await each(waiting, offerToNextRider);
   }
 
   let worker;
