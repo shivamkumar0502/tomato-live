@@ -1,12 +1,14 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { createApp } from '../src/app.js';
 import { Order, User } from '../src/models/index.js';
-import { startMongo, stopMongo, testConfig } from './helpers.js';
+import { startLocations, startMongo, stopMongo, testConfig } from './helpers.js';
 
 const ping = async () => 'PONG';
+const store = startLocations();
 let server, customer, otherCustomer, restaurant, rider;
 
 const send = (method, path, token, body, headers = {}) => {
@@ -20,9 +22,21 @@ const placeOrder = (key, body = {}, token = customer.token) =>
     { 'Idempotency-Key': key });
 const setStatus = (id, status, token) => send('post', `/api/orders/${id}/status`, token, { status });
 
+const sign = (raw, { secret = testConfig.WEBHOOK_SECRET, t = Math.floor(Date.now() / 1000) } = {}) =>
+  `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex')}`;
+const webhook = (raw, signature) =>
+  request(server).post('/api/payments/webhook').type('json').set('X-Signature', signature).send(raw);
+const payment = (orderId, { id = `evt_${orderId}`, amount = 160.2 } = {}) =>
+  JSON.stringify({ id, type: 'payment.succeeded', data: { order_id: orderId, amount } });
+const pay = (orderId, options) => {
+  const raw = payment(orderId, options);
+  return webhook(raw, sign(raw));
+};
+const isPaid = async (id) => (await Order.findById(id)).paidAt !== null;
+
 before(async () => {
   await startMongo();
-  server = createApp({ config: testConfig, pingMongo: ping, pingRedis: ping }).listen(0);
+  server = createApp({ config: testConfig, locations: store.locations, pingMongo: ping, pingRedis: ping }).listen(0);
   const res = await send('post', '/api/eval/actors', null, {
     riders: 1, restaurants: 1, customers: 2, near: { lat: 25.6, lng: 85.1 }, rider_capacity: 3,
   });
@@ -35,6 +49,7 @@ before(async () => {
 });
 after(async () => {
   server?.close();
+  await store.stop();
   await stopMongo();
 });
 
@@ -94,7 +109,7 @@ test('only people on the order can see it', async () => {
 test('full journey: payment first, no skipping, and the rider slot is freed', async () => {
   const { id } = (await placeOrder('journey')).body;
   assert.equal((await setStatus(id, 'ACCEPTED', restaurant.token)).body.error.code, 'PAYMENT_REQUIRED');
-  await Order.updateOne({ _id: id }, { paidAt: new Date() }); // the webhook does this on Day 3
+  assert.equal((await pay(id)).status, 200);
   assert.equal((await setStatus(id, 'READY', restaurant.token)).body.error.code, 'ILLEGAL_TRANSITION');
   assert.equal((await setStatus(id, 'ACCEPTED', restaurant.token)).status, 200);
   assert.equal((await setStatus(id, 'CANCELLED', customer.token)).status, 403);
@@ -129,4 +144,68 @@ test('accept and cancel at the same moment: exactly one wins', async () => {
 test('eval route does not exist when the flag is off', async () => {
   const app = createApp({ config: { ...testConfig, EVAL_ENABLED: false }, pingMongo: ping, pingRedis: ping });
   assert.equal((await request(app).post('/api/eval/actors').send({ riders: 1 })).status, 404);
+});
+
+test('forged, tampered, old and unsigned webhooks are rejected and change nothing', async () => {
+  const { id } = (await placeOrder('forged')).body;
+  const raw = payment(id);
+  const now = Math.floor(Date.now() / 1000);
+  const bad = [
+    await webhook(raw, sign(raw, { secret: 'attacker' })),
+    await webhook(raw.replace('160.2', '1.2'), sign(raw)),
+    await webhook(raw, sign(raw, { t: now - 600 })),
+    await webhook(raw, sign(raw, { t: now - 600 }).replace(`t=${now - 600}`, `t=${now}`)),
+    await webhook(raw, 't=abc,v1=xyz'),
+    await request(server).post('/api/payments/webhook').type('json').send(raw),
+  ];
+  for (const res of bad) {
+    assert.equal(res.status, 401);
+    assert.equal(res.body.error.code, 'INVALID_SIGNATURE');
+  }
+  assert.equal(await isPaid(id), false);
+});
+
+test('signature covers the exact bytes, so unusual spacing still works', async () => {
+  const { id } = (await placeOrder('spacing')).body;
+  const raw = `{ "id":"evt_space",  "type":"payment.succeeded","data":{"order_id":"${id}", "amount":160.20} }`;
+  assert.equal((await webhook(raw, sign(raw))).status, 200);
+  assert.equal(await isPaid(id), true);
+});
+
+test('the same event sent 10 times at once is processed once', async () => {
+  const { id } = (await placeOrder('replay')).body;
+  const all = await Promise.all(Array.from({ length: 10 }, () => pay(id)));
+  assert.deepEqual([...new Set(all.map((r) => r.status))], [200]);
+  assert.equal(all.filter((r) => r.body.duplicate === false).length, 1);
+  const { paidAt } = await Order.findById(id);
+  assert.equal((await pay(id, { id: 'evt_second' })).status, 200);
+  assert.deepEqual((await Order.findById(id)).paidAt, paidAt);
+});
+
+test('a wrong amount is refused, and the event can be retried', async () => {
+  const { id } = (await placeOrder('amount')).body;
+  assert.equal((await pay(id, { amount: 1 })).body.error.code, 'AMOUNT_MISMATCH');
+  assert.equal(await isPaid(id), false);
+  assert.equal((await pay(id)).body.duplicate, false);
+  assert.equal(await isPaid(id), true);
+});
+
+test('a rider can send only their own location', async () => {
+  const at = { lat: 25.61, lng: 85.14 };
+  const ok = await send('post', `/api/riders/${rider.id}/location`, rider.token, at);
+  assert.equal(ok.status, 200);
+  const seen = (await send('get', `/api/riders/${rider.id}`, rider.token)).body;
+  assert.equal(seen.online, true);
+  assert.ok(Math.abs(seen.location.lat - at.lat) < 0.0001);
+  assert.equal((await send('post', `/api/riders/${customer.id}/location`, rider.token, at)).status, 403);
+  assert.equal((await send('post', `/api/riders/${rider.id}/location`, customer.token, at)).status, 403);
+  assert.equal((await send('post', `/api/riders/${rider.id}/location`, rider.token, { lat: 95, lng: 0 })).status, 400);
+});
+
+test('order body also accepts camelCase names', async () => {
+  const res = await send('post', '/api/orders', customer.token,
+    { restaurantId: restaurant.id, items: [{ name: 'Dosa', quantity: 3, price: 10 }] },
+    { 'Idempotency-Key': 'camel' });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.total, 30);
 });

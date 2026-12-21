@@ -25,6 +25,10 @@ curl localhost:3000/health
 | `POST /api/orders` + `Idempotency-Key` header | Customer | `{restaurant_id, items: [{name, qty, price}], drop: {lat, lng}}` (`drop` is optional) |
 | `GET /api/orders/:id` | People on the order, admin | |
 | `POST /api/orders/:id/status` | Depends on the move | `{status}` |
+| `POST /api/payments/webhook` | Payment provider, signed with `X-Signature` | See the problem statement |
+| `POST /api/riders/:id/location` | That rider | `{lat, lng}` |
+| `GET /api/riders/:id` | That rider, admin | |
+| `GET /api/riders/nearby?lat=&lng=&radius_km=` | Admin | |
 | `POST /api/eval/actors` | Test hook, needs `EVAL_ENABLED=true` | See the problem statement |
 
 Send the token as `Authorization: Bearer <token>`. Every error looks like `{"error": {"code", "message"}}`.
@@ -37,7 +41,7 @@ Demo logins, one per role: `DEMO_PASSWORD=choose-one npm run seed`
 npm test
 ```
 
-The first run downloads a MongoDB binary for the in-memory test database.
+Needs Redis running. The first run downloads a MongoDB binary for the in-memory test database.
 
 ## Feature status
 
@@ -46,10 +50,10 @@ The first run downloads a MongoDB binary for the in-memory test database.
 | Project setup, data model, error format, health check | Done |
 | M1 Auth and roles | Done |
 | M2 Order state machine, idempotent creation | Done |
-| M3 Rider locations | Planned |
+| M3 Rider locations | Done |
 | M4 Dispatch | Planned (offer indexes done) |
 | M5 Live tracking and ETA | Planned |
-| M6 Payment webhook | Planned (event model done) |
+| M6 Payment webhook | Done |
 | M7 AI support | Planned |
 
 ## AI usage log
@@ -58,3 +62,4 @@ The first run downloads a MongoDB binary for the in-memory test database.
 |---|---|---|
 | 21 Dec | Claude | Architecture discussion; generated the Day 1 setup, models and tests |
 | 21 Dec | Claude | Generated Day 2: auth, orders, state machine, eval hook, CI and tests |
+| 21 Dec | Claude | Generated Day 3: payment webhook, rider locations, offline sweep and tests |
