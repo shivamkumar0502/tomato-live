@@ -7,7 +7,7 @@ const config = loadConfig();
 await connectMongo(config.MONGO_URL);
 const redis = createRedis(config.REDIS_URL);
 
-const app = createApp({ pingMongo, pingRedis: () => redis.ping() });
+const app = createApp({ config, pingMongo, pingRedis: () => redis.ping() });
 const server = app.listen(config.PORT, () => console.log(`Tomato Live on port ${config.PORT}`));
 
 // The host sends SIGTERM on every deploy. Finish open requests, then exit.
