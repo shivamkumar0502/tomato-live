@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { connectMongo, closeMongo } from '../src/db/mongo.js';
 import { createRedis } from '../src/db/redis.js';
+import { createDispatch } from '../src/modules/dispatch/dispatch.js';
+import { createOfferBoard } from '../src/modules/dispatch/offerBoard.js';
 import { createLocationStore } from '../src/modules/riders/locationStore.js';
 
 export const testConfig = {
@@ -23,14 +25,33 @@ export async function stopMongo() {
   await mongo?.stop();
 }
 
+const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
+
 // A real Redis. A random prefix keeps test data apart from your own.
 export function startLocations() {
-  const redis = createRedis(process.env.REDIS_URL ?? 'redis://localhost:6379');
+  const redis = createRedis(redisUrl);
   const prefix = `test:${randomUUID()}:`;
   const locations = createLocationStore(redis, { prefix });
   const stop = async () => {
     await redis.del(`${prefix}geo`, `${prefix}seen`);
     redis.disconnect();
   };
-  return { locations, stop };
+  return { redis, locations, stop };
+}
+
+// The real queue and worker, on keys of their own.
+export function startDispatch({ redis, locations }, options) {
+  const id = randomUUID();
+  const dispatch = createDispatch({
+    redisUrl,
+    locations,
+    board: createOfferBoard(redis, { prefix: `test:${id}:offers:` }),
+    prefix: `test-${id}`,
+    ...options,
+  });
+  const stop = async () => {
+    await dispatch.clear();
+    await dispatch.stop();
+  };
+  return { dispatch, stop };
 }

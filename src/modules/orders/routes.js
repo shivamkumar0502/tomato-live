@@ -29,7 +29,7 @@ const idempotencyKey = z.object({
 const statusSchema = z.object({ status: z.enum(ORDER_STATUSES) });
 const params = z.object({ id: objectId });
 
-export function orderRoutes({ config }) {
+export function orderRoutes({ config, dispatch }) {
   const router = Router();
   router.use(requireAuth(config.JWT_SECRET));
 
@@ -52,7 +52,7 @@ export function orderRoutes({ config }) {
   router.post('/:id/status', async (req, res) => {
     const { id } = params.parse(req.params);
     const { status } = statusSchema.parse(req.body);
-    res.json(await changeStatus({ user: req.user, orderId: id, to: status }));
+    res.json(await changeStatus({ user: req.user, orderId: id, to: status, dispatch }));
   });
 
   return router;

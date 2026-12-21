@@ -23,6 +23,7 @@ offerSchema.index(
   { orderId: 1, status: 1 },
   { unique: true, partialFilterExpression: { status: 'ACCEPTED' }, name: 'one_accepted_offer_per_order' }
 );
-offerSchema.index({ riderId: 1, status: 1 });
+// Finds offers whose time is over.
+offerSchema.index({ status: 1, expiresAt: 1 });
 
 export const Offer = mongoose.model('Offer', offerSchema);
