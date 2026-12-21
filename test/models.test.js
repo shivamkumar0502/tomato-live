@@ -1,23 +1,14 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
-import { MongoMemoryReplSet } from 'mongodb-memory-server';
-import { connectMongo, closeMongo } from '../src/db/mongo.js';
+import { startMongo, stopMongo } from './helpers.js';
 import { Order, Offer, WebhookEvent } from '../src/models/index.js';
 
 const id = () => new mongoose.Types.ObjectId();
 const DUPLICATE = { code: 11000 }; // MongoDB's "unique index broken" error
-let mongo;
 
-before(async () => {
-  // A real MongoDB in memory. Replica set, because transactions need one.
-  mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-  await connectMongo(mongo.getUri('tomato_test'));
-});
-after(async () => {
-  await closeMongo();
-  await mongo?.stop();
-});
+before(startMongo);
+after(stopMongo);
 
 test('20 parallel creates with one idempotency key make one order', async () => {
   const data = { customerId: id(), restaurantId: id(), total: 250, idempotencyKey: 'k1' };

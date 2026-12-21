@@ -17,6 +17,7 @@ const orderSchema = new mongoose.Schema(
     dropLocation: { lat: Number, lng: Number },
 
     idempotencyKey: { type: String, required: true },
+    requestHash: String, // spots the same key being sent with a different order
     // When each status happened. "Why is it late?" will be answered from this.
     history: [{ _id: false, status: String, at: { type: Date, default: Date.now } }],
   },
@@ -28,15 +29,21 @@ orderSchema.index({ customerId: 1, idempotencyKey: 1 }, { unique: true });
 // Fast lookup of READY orders that still need a rider.
 orderSchema.index({ status: 1, riderId: 1 });
 
-// The API contract uses "id", not "_id".
+// What the API shows. Listed field by field, so a new internal field never leaks out.
 orderSchema.set('toJSON', {
-  virtuals: true,
-  versionKey: false,
-  transform: (_doc, json) => {
-    delete json._id;
-    delete json.idempotencyKey;
-    return json;
-  },
+  transform: (order) => ({
+    id: String(order._id),
+    status: order.status,
+    total: order.total,
+    items: order.items.map(({ name, qty, price }) => ({ name, qty, price })),
+    customer_id: String(order.customerId),
+    restaurant_id: String(order.restaurantId),
+    rider_id: order.riderId ? String(order.riderId) : null,
+    paid: Boolean(order.paidAt),
+    drop: order.dropLocation?.lat == null ? null : { lat: order.dropLocation.lat, lng: order.dropLocation.lng },
+    history: order.history.map(({ status, at }) => ({ status, at })),
+    created_at: order.createdAt,
+  }),
 });
 
 export const Order = mongoose.model('Order', orderSchema);

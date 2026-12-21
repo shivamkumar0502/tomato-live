@@ -15,6 +15,22 @@ npm run dev
 curl localhost:3000/health
 ```
 
+## API so far
+
+| Endpoint | Who | Body |
+|---|---|---|
+| `POST /api/auth/register` | Anyone | `{role, name, email, password}`, plus `location` for a restaurant |
+| `POST /api/auth/login` | Anyone | `{email, password}` |
+| `GET /api/auth/me` | Logged in | |
+| `POST /api/orders` + `Idempotency-Key` header | Customer | `{restaurant_id, items: [{name, qty, price}], drop: {lat, lng}}` (`drop` is optional) |
+| `GET /api/orders/:id` | People on the order, admin | |
+| `POST /api/orders/:id/status` | Depends on the move | `{status}` |
+| `POST /api/eval/actors` | Test hook, needs `EVAL_ENABLED=true` | See the problem statement |
+
+Send the token as `Authorization: Bearer <token>`. Every error looks like `{"error": {"code", "message"}}`.
+
+Demo logins, one per role: `DEMO_PASSWORD=choose-one npm run seed`
+
 ## Tests
 
 ```bash
@@ -28,8 +44,8 @@ The first run downloads a MongoDB binary for the in-memory test database.
 | Requirement | Status |
 |---|---|
 | Project setup, data model, error format, health check | Done |
-| M1 Auth and roles | Planned |
-| M2 Order state machine, idempotent creation | Planned (unique index done) |
+| M1 Auth and roles | Done |
+| M2 Order state machine, idempotent creation | Done |
 | M3 Rider locations | Planned |
 | M4 Dispatch | Planned (offer indexes done) |
 | M5 Live tracking and ETA | Planned |
@@ -41,3 +57,4 @@ The first run downloads a MongoDB binary for the in-memory test database.
 | Date | Tool | Used for |
 |---|---|---|
 | 21 Dec | Claude | Architecture discussion; generated the Day 1 setup, models and tests |
+| 21 Dec | Claude | Generated Day 2: auth, orders, state machine, eval hook, CI and tests |
