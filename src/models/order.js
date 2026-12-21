@@ -9,11 +9,15 @@ const orderSchema = new mongoose.Schema(
     customerId: { ...ref, required: true },
     restaurantId: { ...ref, required: true },
     riderId: { ...ref, default: null }, // null = nobody assigned yet
+    offerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Offer', default: null }, // the current offer
+    assignedAt: { type: Date, default: null },
+    lastTriedAt: { type: Date, default: null }, // last time dispatch found nobody
 
     items: [{ _id: false, name: String, qty: Number, price: Number }],
     total: { type: Number, required: true, min: 0 },
     status: { type: String, enum: ORDER_STATUSES, default: 'PLACED' },
     paidAt: { type: Date, default: null },
+    pickupLocation: { lat: Number, lng: Number }, // copied from the restaurant, so dispatch needs no extra read
     dropLocation: { lat: Number, lng: Number },
 
     idempotencyKey: { type: String, required: true },
@@ -27,7 +31,7 @@ const orderSchema = new mongoose.Schema(
 // Same customer + same key = same order, even if two requests arrive together.
 orderSchema.index({ customerId: 1, idempotencyKey: 1 }, { unique: true });
 // Fast lookup of READY orders that still need a rider.
-orderSchema.index({ status: 1, riderId: 1 });
+orderSchema.index({ status: 1, riderId: 1, offerId: 1, lastTriedAt: 1 });
 
 // What the API shows. Listed field by field, so a new internal field never leaks out.
 orderSchema.set('toJSON', {

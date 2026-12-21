@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import { Order, User } from '../../models/index.js';
+import { cancelPendingOffer, releaseSlot } from '../dispatch/offers.js';
 import { AppError } from '../../middleware/errors.js';
 import { checkTransition, isFinal } from './stateMachine.js';
 
@@ -9,7 +10,7 @@ const DUPLICATE_KEY = 11000;
 export async function createOrder({ customerId, idempotencyKey, input }) {
   const requestHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
 
-  const restaurant = await User.exists({ _id: input.restaurant_id, role: 'restaurant' });
+  const restaurant = await User.findOne({ _id: input.restaurant_id, role: 'restaurant' }).select('location').lean();
   if (!restaurant) throw new AppError(404, 'RESTAURANT_NOT_FOUND', 'No such restaurant');
 
   // Add up in paise (whole numbers), because 0.1 + 0.2 is not exactly 0.3.
@@ -23,6 +24,7 @@ export async function createOrder({ customerId, idempotencyKey, input }) {
       restaurantId: input.restaurant_id,
       items: input.items,
       total: paise / 100,
+      pickupLocation: restaurant.location,
       dropLocation: input.drop,
       idempotencyKey,
       requestHash,
@@ -51,7 +53,7 @@ export async function getOrderFor(user, orderId) {
   return order;
 }
 
-export async function changeStatus({ user, orderId, to }) {
+export async function changeStatus({ user, orderId, to, dispatch }) {
   const current = await getOrderFor(user, orderId);
   checkTransition(current, to, user.role);
 
@@ -65,22 +67,23 @@ export async function changeStatus({ user, orderId, to }) {
     );
 
   let updated;
+  let cancelledOffer = null;
   if (!isFinal(to)) {
     updated = await move();
   } else {
     // The order ends, so its rider gets a free slot back. Both changes happen or neither.
     await mongoose.connection.transaction(async (session) => {
       updated = await move(session);
-      if (updated?.riderId) {
-        await User.updateOne(
-          { _id: updated.riderId, activeOrders: { $gt: 0 } },
-          { $inc: { activeOrders: -1 } },
-          { session }
-        );
-      }
+      if (!updated) return;
+      if (updated.riderId) await releaseSlot(updated.riderId, session);
+      else cancelledOffer = await cancelPendingOffer(orderId, session);
     });
   }
 
   if (!updated) throw new AppError(409, 'CONFLICT', 'Order was changed by someone else, load it again');
+
+  // Only puts a job on the queue. Finding a rider never happens inside this request.
+  if (to === 'READY') await dispatch.orderReady(orderId);
+  if (isFinal(to)) await dispatch.orderEnded(cancelledOffer);
   return updated;
 }

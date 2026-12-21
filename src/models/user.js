@@ -14,7 +14,8 @@ const userSchema = new mongoose.Schema(
 
     // Riders only. The live position is in Redis, because it changes every 5 seconds.
     capacity: { type: Number, default: 2, min: 1 },
-    activeOrders: { type: Number, default: 0, min: 0 },
+    // Accepted orders plus offers waiting for an answer.
+    usedSlots: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true }
 );

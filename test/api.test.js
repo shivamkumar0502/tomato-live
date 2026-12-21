@@ -9,6 +9,7 @@ import { startLocations, startMongo, stopMongo, testConfig } from './helpers.js'
 
 const ping = async () => 'PONG';
 const store = startLocations();
+const noDispatch = { orderReady: async () => {}, orderEnded: async () => {} }; // see dispatch.test.js
 let server, customer, otherCustomer, restaurant, rider;
 
 const send = (method, path, token, body, headers = {}) => {
@@ -36,7 +37,7 @@ const isPaid = async (id) => (await Order.findById(id)).paidAt !== null;
 
 before(async () => {
   await startMongo();
-  server = createApp({ config: testConfig, locations: store.locations, pingMongo: ping, pingRedis: ping }).listen(0);
+  server = createApp({ config: testConfig, locations: store.locations, dispatch: noDispatch, pingMongo: ping, pingRedis: ping }).listen(0);
   const res = await send('post', '/api/eval/actors', null, {
     riders: 1, restaurants: 1, customers: 2, near: { lat: 25.6, lng: 85.1 }, rider_capacity: 3,
   });
@@ -115,13 +116,13 @@ test('full journey: payment first, no skipping, and the rider slot is freed', as
   assert.equal((await setStatus(id, 'CANCELLED', customer.token)).status, 403);
   assert.equal((await setStatus(id, 'READY', restaurant.token)).status, 200);
 
-  await Order.updateOne({ _id: id }, { riderId: rider.id }); // dispatch does this on Day 4
-  await User.updateOne({ _id: rider.id }, { activeOrders: 1 });
+  await Order.updateOne({ _id: id }, { riderId: rider.id }); // dispatch.test.js covers the real way
+  await User.updateOne({ _id: rider.id }, { usedSlots: 1 });
   assert.equal((await setStatus(id, 'PICKED_UP', rider.token)).status, 200);
   const done = await setStatus(id, 'DELIVERED', rider.token);
   assert.equal(done.status, 200);
   assert.deepEqual(done.body.history.map((h) => h.status), ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED']);
-  assert.equal((await User.findById(rider.id)).activeOrders, 0);
+  assert.equal((await User.findById(rider.id)).usedSlots, 0);
   assert.equal((await setStatus(id, 'CANCELLED', restaurant.token)).status, 409);
 });
 

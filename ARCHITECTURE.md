@@ -1,6 +1,6 @@
 # Architecture
 
-One deployable with separate modules. Built so far: auth, orders, payments, rider locations, eval hooks.
+One deployable with separate modules. Built so far: auth, orders, payments, rider locations, dispatch, eval hooks.
 
 ```mermaid
 flowchart LR
@@ -8,6 +8,10 @@ flowchart LR
   API --> Mongo[(MongoDB: users, orders, offers, webhook events)]
   API --> Redis[(Redis: latest rider positions)]
   Provider[Payment provider] -->|signed webhook| API
+  API -->|order is READY| Queue[[BullMQ queue]]
+  Queue --> Worker[Dispatch worker]
+  Worker -->|nearest riders| Redis
+  Worker -->|offers, in transactions| Mongo
   Sweeper[Sweeper, every 5 s] -->|removes riders silent for 60 s| Redis
 ```
 
@@ -15,7 +19,7 @@ flowchart LR
 
 | Collection | Holds | Rule kept by a unique index |
 |---|---|---|
-| users | All four roles; riders also have `capacity` and `activeOrders` | One account per email |
+| users | All four roles; riders also have `capacity` and `usedSlots` | One account per email |
 | orders | Items, total, status, history | One order per customer + idempotency key |
 | offers | An order offered to a rider | One pending and one accepted offer per order |
 | webhookevents | Processed payment events | One row per event id |
@@ -59,3 +63,47 @@ A wrong amount rolls everything back, so a corrected retry still works. Payment 
 - `GEOSEARCH` returns riders nearest first. A sorted set of last-ping times finds silent riders without scanning everyone.
 - The cost: there is no location history, and a Redis restart forgets positions. Riders are back with their next ping, within 5 seconds.
 - To grow further, split the two keys by city.
+
+## Dispatch
+
+```mermaid
+sequenceDiagram
+  participant R as Restaurant
+  participant A as API
+  participant Q as Queue
+  participant W as Worker
+  participant X as Rider
+  R->>A: status READY
+  A->>Q: job "offer"
+  A-->>R: 200
+  Q->>W: offer
+  W->>W: nearest online rider with a free slot
+  W->>X: offer (30 s)
+  alt accepted in time
+    X->>A: accept
+    A->>A: transaction: offer + order
+  else 30 s pass
+    Q->>W: expire
+    W->>W: free the slot, ask the next rider
+  end
+```
+
+### Why an order never gets two riders
+
+1. An offer is made only if the order is `READY`, has no rider and has no current offer. The order is marked in the same transaction.
+2. Accepting needs an offer that is still `PENDING` and an order that still has no rider, again in one transaction. Two at once: MongoDB lets one through, and the other runs again, finds nothing to update and gets 409.
+3. Two unique indexes on `offers` (one pending, one accepted per order) would stop a bug in 1 or 2.
+
+### Why a rider never gets more than their capacity
+
+The slot is taken when the offer is made, not when it is accepted: `usedSlots` goes up only if it is below `capacity`, checked and changed in one step. The cost: a rider who ignores an offer has one slot blocked for up to 30 seconds.
+
+### What happens when a rider accepts after the timeout
+
+The accept filter includes `expiresAt > now`, so it fails with `409 OFFER_EXPIRED` even if the expiry job is late. The order moves to the next rider.
+
+### When things break
+
+- **The queue is lost** (Redis restart): MongoDB still knows which orders wait. A sweep every 5 seconds finds them, and offers that should have expired.
+- **No rider is free:** the order waits, and is tried again by the sweep and whenever a slot is freed.
+- **Everyone was asked:** start again with the rider who was asked the longest ago.

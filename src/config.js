@@ -8,6 +8,7 @@ const schema = z.object({
   REDIS_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32),
   WEBHOOK_SECRET: z.string().min(1),
+  DISPATCH_RADIUS_KM: z.coerce.number().positive().max(50).default(5),
   // z.coerce.boolean() would turn the text "false" into true, so compare text.
   EVAL_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
 });
