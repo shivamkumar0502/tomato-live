@@ -1,6 +1,8 @@
 # Architecture
 
-One deployable with separate modules. Built so far: auth, orders, payments, rider locations, dispatch, live tracking, AI support, eval hooks.
+One deployable (an Express app with its dispatch worker in the same process) split into modules under `src/modules`: auth, orders, payments, riders, dispatch, tracking, support and eval. Each module owns its routes and logic; MongoDB holds what must not be lost, Redis holds what changes every few seconds.
+
+**Contents:** [Data model](#data-model) · [Order states](#order-states) · [Payments](#payments) · [Location writes](#how-location-writes-scale) · [Dispatch](#dispatch) · [Live tracking](#live-tracking) · [AI support](#ai-support) · [Rate limiting](#rate-limiting) · [Performance](#performance-on-the-free-plan)
 
 ```mermaid
 flowchart LR
@@ -13,6 +15,9 @@ flowchart LR
   Worker -->|nearest riders| Redis
   Worker -->|offers, in transactions| Mongo
   Sweeper[Sweeper, every 5 s] -->|removes riders silent for 60 s| Redis
+  API -->|status and location events| PubSub[(Redis pub/sub)]
+  PubSub -->|SSE| Customer
+  API -->|tool calls on one order| Gemini
 ```
 
 ## Data model

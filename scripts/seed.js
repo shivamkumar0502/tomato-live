@@ -14,11 +14,11 @@ for (const role of ['customer', 'restaurant', 'rider', 'admin']) {
   const email = `${role}@tomato.test`;
   const location = role === 'restaurant' ? { lat: 12.9716, lng: 77.5946 } : undefined;
   // upsert = update if it exists, otherwise create. Safe to run twice.
-  await User.updateOne(
+  const user = await User.findOneAndUpdate(
     { email },
     { $set: { role, name: `Demo ${role}`, passwordHash, ...(location && { location }) } },
-    { upsert: true }
+    { upsert: true, returnDocument: 'after' }
   );
-  console.log(`ready: ${email}`);
+  console.log(`ready: ${email}  id ${user._id}`);
 }
 await mongoose.disconnect();
