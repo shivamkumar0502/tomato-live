@@ -29,7 +29,17 @@ export async function runLoad(base, {
   const timings = new Map(); // endpoint -> durations in ms
   const failures = new Map(); // "endpoint status" -> count
 
-  async function call(name, method, path, { token, body, headers = {}, raw } = {}) {
+  // Like a real app: a request that got no answer or a 502/503 is tried again,
+  // up to 3 times. Order creation is safe to repeat (Idempotency-Key).
+  async function call(name, method, path, options = {}) {
+    for (let attempt = 1; ; attempt++) {
+      const res = await callOnce(name, method, path, options);
+      if (![0, 502, 503].includes(res.status) || attempt === 3) return res;
+      await sleep(1000 * attempt);
+    }
+  }
+
+  async function callOnce(name, method, path, { token, body, headers = {}, raw } = {}) {
     const started = Date.now();
     let status = 0;
     let json = null;
@@ -52,7 +62,7 @@ export async function runLoad(base, {
     const list = timings.get(name) ?? [];
     list.push(Date.now() - started);
     timings.set(name, list);
-    if (status === 0 || status >= 500 || status === 429) {
+    if (status === 0 || status >= 500 || status === 429) { // counted per attempt, retries included
       const key = `${name} ${status || 'no answer'}`;
       failures.set(key, (failures.get(key) ?? 0) + 1);
     }
@@ -105,11 +115,20 @@ export async function runLoad(base, {
 
   async function deliver(rider, orderId) {
     await sleep(2000 + Math.random() * 3000);
-    await call('order status', 'POST', `/api/orders/${orderId}/status`, { token: rider.token, body: { status: 'PICKED_UP' } });
+    await moveTo(orderId, rider.token, 'PICKED_UP');
     await sleep(2000 + Math.random() * 3000);
-    const done = await call('order status', 'POST', `/api/orders/${orderId}/status`, { token: rider.token, body: { status: 'DELIVERED' } });
+    const done = await moveTo(orderId, rider.token, 'DELIVERED');
     carrying.set(rider.id, carrying.get(rider.id) - 1);
-    if (done.status === 200) delivered.add(orderId);
+    if (done) delivered.add(orderId);
+  }
+
+  // Moves an order, and if the answer was lost or refused, asks the server where
+  // it really is (a retried move that already happened gets 409, not 200).
+  async function moveTo(orderId, token, status) {
+    const moved = await call('order status', 'POST', `/api/orders/${orderId}/status`, { token, body: { status } });
+    if (moved.status === 200) return true;
+    const now = await call('get order', 'GET', `/api/orders/${orderId}`, { token });
+    return now.body?.status === status;
   }
 
   async function placeOrder(i) {
@@ -127,8 +146,7 @@ export async function runLoad(base, {
     const signature = `t=${t},v1=${createHmac('sha256', webhookSecret).update(`${t}.${raw}`).digest('hex')}`;
     await call('payment webhook', 'POST', '/api/payments/webhook', { raw, headers: { 'X-Signature': signature } });
     for (const status of ['ACCEPTED', 'READY']) {
-      const moved = await call('order status', 'POST', `/api/orders/${id}/status`, { token: restaurant.token, body: { status } });
-      if (moved.status !== 200) return null;
+      if (!(await moveTo(id, restaurant.token, status))) return null;
     }
     return id;
   }

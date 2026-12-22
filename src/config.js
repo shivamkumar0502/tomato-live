@@ -16,6 +16,8 @@ const schema = z.object({
   // Requests per minute: per user on the API, per IP on login and register.
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(600),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
+  // memory: cheapest, right for one server. redis: shared by several servers.
+  RATE_LIMIT_STORE: z.enum(['memory', 'redis']).default('memory'),
   DISPATCH_RADIUS_KM: z.coerce.number().positive().max(50).default(5),
   // z.coerce.boolean() would turn the text "false" into true, so compare text.
   EVAL_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),

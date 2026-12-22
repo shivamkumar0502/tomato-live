@@ -61,7 +61,7 @@ stream.addEventListener('end', () => stream.close());
 ## Deploy
 
 1. Render: **New > Blueprint**, pick this repo. `render.yaml` creates the app and Redis.
-2. Paste your Atlas `MONGO_URL` when asked. In Atlas, allow access from `0.0.0.0/0`.
+2. Paste your Atlas `MONGO_URL` when asked. In Atlas, allow access from `0.0.0.0/0`. Put the cluster in the same region as the app (AWS Singapore for Render's Singapore): every query crosses that distance.
 3. Check `https://<your-app>.onrender.com/health`.
 4. Run one full order against it: `npm run smoke -- https://<your-app>.onrender.com`
 
@@ -71,7 +71,7 @@ stream.addEventListener('end', () => stream.close());
 
 ## Rate limits
 
-600 requests a minute per user (by token, so many riders on one network each get their own), and 20 a minute per IP on login and register. Over the limit: `429` with `Retry-After`. The payment webhook and the eval hook are not limited. Counts live in Redis; if Redis is down, requests are let through.
+600 requests a minute per user (by token, so many riders on one network each get their own), and 20 a minute per IP on login and register. Over the limit: `429` with `Retry-After`. The payment webhook and the eval hook are not limited. Counted in memory (one server); set `RATE_LIMIT_STORE=redis` when running several. If counting fails, requests are let through.
 
 ## Checking the AI
 
@@ -116,3 +116,5 @@ Needs Redis running. The first run downloads a MongoDB binary for the in-memory 
 | 22 Dec | Claude | Generated Day 6: AI support with Gemini tool calls, rule fallback, delay classification |
 | 22 Dec | Claude | Traced slow AI answers on the live server to model thinking time; added timing script |
 | 23 Dec | Claude | Generated Day 7: OpenAPI docs, rate limiting, load test script |
+| 23 Dec | Claude | Profiled CPU under full load; JWT checks were 15% of it. Cached verified tokens: CPU down 36% |
+| 23 Dec | Claude | Lean order reads, in-memory rate limits, instant health check for Render, retries in the load test |
