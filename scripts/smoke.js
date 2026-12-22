@@ -11,6 +11,13 @@ import { pathToFileURL } from 'node:url';
 
 const DEFAULT_SECRET = 'whsec_aiopen_r2_test';
 
+// SMOKE_HTTP1=1 makes fetch use HTTP/1.1 only, one request per connection at a time.
+// Used to check whether a request stuck behind an open stream is an HTTP/2 effect.
+if (process.env.SMOKE_HTTP1) {
+  const { Agent, setGlobalDispatcher } = await import('undici');
+  setGlobalDispatcher(new Agent({ allowH2: false }));
+}
+
 export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = console.log, offerWaitMs = 75_000 } = {}) {
   base = base.replace(/\/+$/, '');
   const results = [];
@@ -206,7 +213,7 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
       const timer = setTimeout(() => controller.abort(), 30_000);
       const started = Date.now();
       const timeline = []; // what arrived and when, to explain a failure
-      log(`   node ${process.version}, undici ${process.versions.undici}`);
+      log(`   node ${process.version}, undici ${process.versions.undici}, http/1.1 only: ${Boolean(process.env.SMOKE_HTTP1)}`);
       try {
         const res = await fetch(`${base}/api/orders/${order.id}/track?access_token=${customer.token}`, { signal: controller.signal });
         if (res.status !== 200) throw new Error(`track: got ${res.status}`);
@@ -282,7 +289,7 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
   return { ok: passed === 11 && results.length === 11, results };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const base = process.argv[2] ?? 'http://localhost:3000';
   const { ok } = await runSmoke(base, { webhookSecret: process.env.WEBHOOK_SECRET ?? DEFAULT_SECRET });
   process.exit(ok ? 0 : 1);
