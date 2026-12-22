@@ -55,7 +55,6 @@ test('a nearer free rider is still preferred to a farther one', async () => {
 
 test('when riders are short, a new order does not jump the line', async () => {
   const { riders, order } = await newCity([1]);
-  await Order.updateOne({ _id: await order() }, {}); // keeps ids in time order
   const waiting = await order();
   await Order.updateOne({ _id: waiting }, { lastTriedAt: new Date(Date.now() - 60_000) }); // waited a minute already
   const fresh = await order();
