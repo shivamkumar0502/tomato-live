@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomato Live · Ops</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b35; --text:#e8eaed; --dim:#9aa0aa; --red:#e5484d; --green:#3fb950; --orange:#f0883e; --blue:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); height:100vh; display:grid; grid-template-rows:auto 1fr; }
+  header { display:flex; align-items:center; gap:24px; padding:12px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0; } h1 span { color:var(--red); }
+  .stat { display:flex; flex-direction:column; } .stat b { font-size:20px; } .stat small { color:var(--dim); }
+  .ok b { color:var(--green); } .bad b { color:var(--red); }
+  .grow { flex:1; }
+  a { color:var(--blue); }
+  main { display:grid; grid-template-columns:1fr 380px; min-height:0; }
+  #map { height:100%; }
+  aside { border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  section { padding:14px 16px; border-bottom:1px solid var(--line); }
+  section h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0 0 10px; }
+  #orders { overflow:auto; flex:1; padding:0; }
+  .order { padding:10px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .order:hover, .order.picked { background:#1e222b; }
+  .row { display:flex; justify-content:space-between; gap:8px; }
+  .pill { font-size:11px; padding:1px 8px; border-radius:99px; background:#2a2f3a; }
+  .PLACED{color:#c9d1d9} .ACCEPTED{color:var(--blue)} .READY{color:var(--orange)} .PICKED_UP{color:var(--green)}
+  .late { color:var(--red); font-size:12px; }
+  .dim { color:var(--dim); font-size:12px; }
+  button, input { font:inherit; border-radius:6px; border:1px solid var(--line); background:#0f1115; color:var(--text); padding:6px 10px; }
+  button { cursor:pointer; background:#238636; border-color:#2ea043; } button.secondary { background:#21262d; } button:disabled { opacity:.5; cursor:default; }
+  form { display:flex; gap:6px; flex-wrap:wrap; } form input { flex:1; min-width:120px; }
+  #log { font:12px ui-monospace, monospace; color:var(--dim); max-height:90px; overflow:auto; margin-top:8px; white-space:pre-wrap; }
+  #track { font:12px ui-monospace, monospace; white-space:pre-wrap; max-height:120px; overflow:auto; }
+  .empty { padding:16px; color:var(--dim); }
+  @media (max-width: 800px) { main { grid-template-columns:1fr; grid-template-rows:50vh auto; } aside { border-left:0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🍅 Tomato <span>Live</span> · Ops</h1>
+  <div class="stat"><b id="s-riders">–</b><small>riders online</small></div>
+  <div class="stat"><b id="s-active">–</b><small>active orders</small></div>
+  <div class="stat"><b id="s-delivered">–</b><small>delivered (all time)</small></div>
+  <div class="stat"><b id="s-late">–</b><small>late now</small></div>
+  <div class="stat" id="s-double-box"><b id="s-double">–</b><small>double assignments</small></div>
+  <div class="grow"></div>
+  <a href="/docs">API docs</a>
+</header>
+<main>
+  <div id="map"></div>
+  <aside>
+    <section id="login-box">
+      <h2>Admin login</h2>
+      <form id="login">
+        <input id="email" value="admin@tomato.test" aria-label="Email">
+        <input id="password" type="password" value="tomato-demo-2026" aria-label="Password">
+        <button>Log in</button>
+      </form>
+      <div class="dim" style="margin-top:6px">Demo account from the README.</div>
+    </section>
+    <section>
+      <h2>Demo</h2>
+      <div class="row">
+        <button id="start">Start demo</button>
+        <button id="stop" class="secondary" disabled>Stop</button>
+      </div>
+      <div class="dim" style="margin-top:6px">Creates 8 riders and places an order every few seconds, all through the real API. Riders drive to the restaurant, then to the customer.</div>
+      <div id="log"></div>
+    </section>
+    <section>
+      <h2>Live tracking <span class="dim" id="track-id"></span></h2>
+      <div id="track" class="dim">Click an order to watch its stream (SSE).</div>
+    </section>
+    <section style="padding-bottom:6px"><h2>Active orders</h2></section>
+    <div id="orders"><div class="empty">Log in to see orders.</div></div>
+  </aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const CENTER = [12.9716, 77.5946]; // Bengaluru
+let token = null;
+
+// ---------- map ----------
+const map = L.map('map', { zoomControl: true }).setView(CENTER, 14);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+}).addTo(map);
+const layers = { riders: L.layerGroup().addTo(map), orders: L.layerGroup().addTo(map) };
+const dot = (color, size) => L.divIcon({ className: '', iconSize: [size, size],
+  html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid #0f1115;box-shadow:0 0 0 1px ${color}"></div>` });
+const emoji = (e) => L.divIcon({ className: '', iconSize: [22, 22], html: `<div style="font-size:18px;line-height:22px">${e}</div>` });
+
+// ---------- api ----------
+async function api(method, path, body, { auth = token, headers = {}, raw } = {}) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(auth && { Authorization: `Bearer ${auth}` }), ...headers },
+    body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${json?.error?.code ?? ''}`);
+  return json;
+}
+
+// ---------- login ----------
+$('login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const { token: t } = await api('POST', '/api/auth/login', { email: $('email').value, password: $('password').value }, { auth: null });
+    token = t;
+    $('login-box').style.display = 'none';
+    refresh();
+  } catch (err) {
+    log(`login failed: ${err.message}`);
+  }
+});
+
+// ---------- snapshot ----------
+let pickedOrder = null;
+let firstFit = true;
+async function refresh() {
+  if (!token) return;
+  try {
+    const snap = await api('GET', '/api/ops/snapshot');
+    draw(snap);
+  } catch (err) {
+    log(`refresh: ${err.message}`);
+  }
+}
+setInterval(refresh, 2500);
+
+function draw(snap) {
+  $('s-riders').textContent = snap.riders.length;
+  $('s-active').textContent = snap.orders.length;
+  $('s-delivered').textContent = snap.counts.DELIVERED ?? 0;
+  $('s-late').textContent = snap.orders.filter((o) => o.delay.late).length;
+  $('s-double').textContent = snap.double_assignments;
+  $('s-double-box').className = `stat ${snap.double_assignments === 0 ? 'ok' : 'bad'}`;
+
+  layers.riders.clearLayers();
+  for (const r of snap.riders) {
+    const busy = r.used_slots > 0;
+    L.marker([r.lat, r.lng], { icon: dot(busy ? '#f0883e' : '#3fb950', 12) })
+      .bindTooltip(`rider …${r.id.slice(-5)} · ${r.used_slots}/${r.capacity} slots`)
+      .addTo(layers.riders);
+  }
+
+  layers.orders.clearLayers();
+  const where = new Map(snap.riders.map((r) => [r.id, [r.lat, r.lng]]));
+  for (const o of snap.orders) {
+    if (o.pickup?.lat != null) L.marker([o.pickup.lat, o.pickup.lng], { icon: emoji('🍽️') }).addTo(layers.orders);
+    if (o.drop) L.marker([o.drop.lat, o.drop.lng], { icon: emoji('🏠') }).bindTooltip(`order …${o.id.slice(-5)}`).addTo(layers.orders);
+    const at = o.rider_id && where.get(o.rider_id);
+    if (at && o.drop) {
+      const path = o.status === 'PICKED_UP' ? [at, [o.drop.lat, o.drop.lng]] : [at, [o.pickup.lat, o.pickup.lng], [o.drop.lat, o.drop.lng]];
+      L.polyline(path, { color: o.id === pickedOrder ? '#58a6ff' : '#f0883e', weight: o.id === pickedOrder ? 4 : 2, dashArray: '6 6' }).addTo(layers.orders);
+    }
+  }
+  if (firstFit && snap.riders.length) {
+    firstFit = false;
+    map.fitBounds(L.latLngBounds(snap.riders.map((r) => [r.lat, r.lng])).pad(0.3), { maxZoom: 15 });
+  }
+
+  const list = $('orders');
+  list.replaceChildren();
+  if (snap.orders.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = 'No active orders. Press Start demo.';
+    list.append(empty);
+  }
+  for (const o of snap.orders) {
+    const item = document.createElement('div');
+    item.className = `order${o.id === pickedOrder ? ' picked' : ''}`;
+    const eta = o.eta.eta_seconds == null ? (o.eta.reason ?? '').replaceAll('_', ' ').toLowerCase() : `ETA ${Math.max(1, Math.round(o.eta.eta_seconds / 60))} min`;
+    item.innerHTML = `<div class="row"><b></b><span class="pill"></span></div><div class="dim"></div>`;
+    item.querySelector('b').textContent = `…${o.id.slice(-6)}`;
+    const pill = item.querySelector('.pill');
+    pill.textContent = o.status.replace('_', ' ');
+    pill.classList.add(o.status);
+    item.querySelector('.dim').textContent = `${o.rider_id ? `rider …${o.rider_id.slice(-5)}` : 'no rider yet'} · ${eta}`;
+    if (o.delay.late) {
+      const late = document.createElement('div');
+      late.className = 'late';
+      late.textContent = o.delay.reasons.length ? o.delay.reasons.map((r) => r.code).join(', ') : 'late';
+      item.append(late);
+    }
+    item.addEventListener('click', () => watch(o.id));
+    list.append(item);
+  }
+}
+
+// ---------- live tracking (SSE) ----------
+let stream = null;
+function watch(orderId) {
+  stream?.close();
+  pickedOrder = orderId;
+  $('track-id').textContent = `…${orderId.slice(-6)}`;
+  $('track').textContent = '';
+  stream = new EventSource(`/api/orders/${orderId}/track?access_token=${encodeURIComponent(token)}`);
+  for (const name of ['status', 'location', 'eta', 'end']) {
+    stream.addEventListener(name, (e) => {
+      const data = JSON.parse(e.data);
+      const line = name === 'eta'
+        ? `eta     ${data.phase}${data.eta_seconds != null ? ` · ${data.eta_seconds}s · ${data.distance_km} km` : ` · ${data.reason}`}`
+        : name === 'location' ? `location ${data.lat.toFixed(5)}, ${data.lng.toFixed(5)}`
+        : `${name.padEnd(8)} ${data.status ?? ''}`;
+      $('track').textContent = `${new Date().toLocaleTimeString()} ${line}\n` + $('track').textContent;
+      if (name === 'end') stream.close();
+    });
+  }
+  refresh();
+}
+
+// ---------- demo: everything through the public API ----------
+function log(text) {
+  $('log').textContent = `${new Date().toLocaleTimeString()} ${text}\n` + $('log').textContent;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SECRET = 'whsec_aiopen_r2_test'; // the webhook test secret given in the brief
+async function sign(raw) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const t = Math.floor(Date.now() / 1000);
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(`${t}.${raw}`));
+  return `t=${t},v1=${[...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+let demo = null;
+$('start').addEventListener('click', async () => {
+  if (!token) return log('log in first');
+  $('start').disabled = true;
+  $('stop').disabled = false;
+  const near = { lat: CENTER[0] + (Math.random() - 0.5) * 0.02, lng: CENTER[1] + (Math.random() - 0.5) * 0.02 };
+  try {
+    const actors = await api('POST', '/api/eval/actors', { riders: 8, restaurants: 2, customers: 4, near, rider_capacity: 2 }, { auth: null });
+    log(`created ${actors.riders.length} riders`);
+    firstFit = true;
+    demo = { running: true, near, ...actors, jobs: new Map(), placed: 0 };
+    demo.riders.forEach((r) => {
+      r.pos = { lat: near.lat + (Math.random() - 0.5) * 0.02, lng: near.lng + (Math.random() - 0.5) * 0.02 };
+      r.queue = []; // stops to drive to: { orderId, kind: 'pickup' | 'drop', lat, lng }
+    });
+    runDemo(demo);
+  } catch (err) {
+    log(`demo failed: ${err.message}`);
+    stopDemo();
+  }
+});
+$('stop').addEventListener('click', stopDemo);
+function stopDemo() {
+  if (demo) demo.running = false;
+  $('start').disabled = false;
+  $('stop').disabled = true;
+}
+
+async function runDemo(d) {
+  let tick = 0;
+  while (d.running) {
+    tick++;
+    // Every 6 s a new order, up to 12.
+    if (tick % 6 === 1 && d.placed < 12) placeDemoOrder(d, d.placed++).catch((err) => log(err.message));
+    await Promise.all(d.riders.map((r) => driveRider(d, r, tick).catch((err) => log(err.message))));
+    if (d.placed >= 12 && d.riders.every((r) => r.queue.length === 0) && tick > 30) {
+      log('demo finished: all orders delivered');
+      stopDemo();
+    }
+    await sleep(1000);
+  }
+}
+
+async function placeDemoOrder(d, i) {
+  const customer = d.customers[i % d.customers.length];
+  const restaurant = d.restaurants[i % d.restaurants.length];
+  const drop = { lat: d.near.lat + (Math.random() - 0.5) * 0.03, lng: d.near.lng + (Math.random() - 0.5) * 0.03 };
+  const order = await api('POST', '/api/orders', { restaurant_id: restaurant.id, items: [{ name: 'Masala Dosa', qty: 2, price: 90 }], drop },
+    { auth: customer.token, headers: { 'Idempotency-Key': crypto.randomUUID() } });
+  const raw = JSON.stringify({ id: `evt_${crypto.randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: order.total } });
+  await api('POST', '/api/payments/webhook', undefined, { auth: null, raw, headers: { 'X-Signature': await sign(raw) } });
+  await api('POST', `/api/orders/${order.id}/status`, { status: 'ACCEPTED' }, { auth: restaurant.token });
+  log(`order …${order.id.slice(-6)} paid and accepted`);
+  await sleep(3000); // cooking
+  await api('POST', `/api/orders/${order.id}/status`, { status: 'READY' }, { auth: restaurant.token });
+  d.jobs.set(order.id, drop);
+}
+
+const STEP = 0.0009; // about 100 m a second: a fast-forwarded city
+async function driveRider(d, r, tick) {
+  const stop = r.queue[0];
+  if (stop) {
+    const dLat = stop.lat - r.pos.lat;
+    const dLng = stop.lng - r.pos.lng;
+    const dist = Math.hypot(dLat, dLng);
+    if (dist <= STEP) {
+      r.pos = { lat: stop.lat, lng: stop.lng };
+      r.queue.shift();
+      const status = stop.kind === 'pickup' ? 'PICKED_UP' : 'DELIVERED';
+      await api('POST', `/api/orders/${stop.orderId}/status`, { status }, { auth: r.token });
+      log(`order …${stop.orderId.slice(-6)} ${status.toLowerCase().replace('_', ' ')}`);
+    } else {
+      r.pos = { lat: r.pos.lat + (dLat / dist) * STEP, lng: r.pos.lng + (dLng / dist) * STEP };
+    }
+  }
+  // Riders send their position every 2 s (real riders: every 5 s).
+  if (tick % 2 === 0) await api('POST', `/api/riders/${r.id}/location`, r.pos, { auth: r.token });
+  // Check offers every 2 s, on alternate ticks.
+  if (tick % 2 === 1 && r.queue.length < 4) {
+    const { offers } = await api('GET', `/api/riders/${r.id}/offers`, undefined, { auth: r.token });
+    for (const offer of offers) {
+      try {
+        await api('POST', `/api/riders/${r.id}/offers/${offer.offer_id}/accept`, undefined, { auth: r.token });
+      } catch {
+        continue; // expired or taken: dispatch offers it to someone else
+      }
+      const drop = d.jobs.get(offer.order_id) ?? d.near;
+      r.queue.push({ orderId: offer.order_id, kind: 'pickup', lat: d.near.lat, lng: d.near.lng });
+      r.queue.push({ orderId: offer.order_id, kind: 'drop', lat: drop.lat, lng: drop.lng });
+      log(`rider …${r.id.slice(-5)} accepted …${offer.order_id.slice(-6)}`);
+    }
+  }
+}
+</script>
+</body>
+</html>
