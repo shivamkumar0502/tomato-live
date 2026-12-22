@@ -18,6 +18,8 @@ services:
         generateValue: true
       - key: WEBHOOK_SECRET
         value: whsec_aiopen_r2_test # given in the brief, so the judges can sign events
+      - key: GEMINI_API_KEY
+        sync: false
       - key: EVAL_ENABLED
         value: "true"
       - key: REDIS_URL
