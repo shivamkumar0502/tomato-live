@@ -112,7 +112,15 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
 
   try {
     await step('server is healthy (a sleeping free server can take a minute)', async () => {
-      const body = expect(await call('GET', '/health'), 200, 'health');
+      // A free server that was asleep answers 502 or 503 while it starts. Wait for it.
+      const end = Date.now() + 90_000;
+      let res;
+      for (;;) {
+        res = await call('GET', '/health').catch((err) => ({ status: 0, body: { text: err.message } }));
+        if (res.status === 200 || Date.now() > end || ![0, 502, 503].includes(res.status)) break;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+      const body = expect(res, 200, 'health');
       return `mongo ${body.mongo}, redis ${body.redis}`;
     });
 
