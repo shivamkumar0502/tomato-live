@@ -60,6 +60,7 @@ stream.addEventListener('end', () => stream.close());
 1. Render: **New > Blueprint**, pick this repo. `render.yaml` creates the app and Redis.
 2. Paste your Atlas `MONGO_URL` when asked. In Atlas, allow access from `0.0.0.0/0`.
 3. Check `https://<your-app>.onrender.com/health`.
+4. Run one full order against it: `npm run smoke -- https://<your-app>.onrender.com`
 
 ## Tests
 
@@ -92,3 +93,4 @@ Needs Redis running. The first run downloads a MongoDB binary for the in-memory 
 | 21 Dec | Claude | Generated Day 3: payment webhook, rider locations, offline sweep and tests |
 | 21 Dec | Claude | Generated Day 4: dispatch queue, offers, expiry and race tests |
 | 22 Dec | Claude | Generated Day 5: live tracking, ETA, webhook replay handling, Render blueprint |
+| 22 Dec | Claude | Generated the smoke test script |
