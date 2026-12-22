@@ -237,7 +237,9 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
             log(`   node ${process.version}`);
             for (const status of ['PICKED_UP', 'DELIVERED']) {
               const took = Date.now();
-              expect(await callFresh('POST', `/api/orders/${order.id}/status`, { token: rider.token, body: { status } }), 200, status);
+              // SMOKE_POST_WITH_FETCH=1 sends these the way most test clients would.
+              const send = process.env.SMOKE_POST_WITH_FETCH ? call : callFresh;
+              expect(await send('POST', `/api/orders/${order.id}/status`, { token: rider.token, body: { status } }), 200, status);
               timeline.push(`${status} took ${Date.now() - took} ms`);
             }
             timeline.push(`DELIVERED sent@${((Date.now() - started) / 1000).toFixed(1)}s`);
