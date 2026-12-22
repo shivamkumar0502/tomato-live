@@ -161,7 +161,7 @@ function draw(snap) {
   }
   if (firstFit && snap.riders.length) {
     firstFit = false;
-    map.fitBounds(L.latLngBounds(snap.riders.map((r) => [r.lat, r.lng])).pad(0.3), { maxZoom: 15 });
+    map.fitBounds(L.latLngBounds(snap.riders.map((r) => [r.lat, r.lng])).pad(0.15), { maxZoom: 16 });
   }
 
   const list = $('orders');
@@ -175,13 +175,15 @@ function draw(snap) {
   for (const o of snap.orders) {
     const item = document.createElement('div');
     item.className = `order${o.id === pickedOrder ? ' picked' : ''}`;
-    const eta = o.eta.eta_seconds == null ? (o.eta.reason ?? '').replaceAll('_', ' ').toLowerCase() : `ETA ${Math.max(1, Math.round(o.eta.eta_seconds / 60))} min`;
+    // Without a rider the ETA reason only repeats "no rider yet", so it is shown once.
+    const eta = o.eta.eta_seconds != null ? ` · ETA ${Math.max(1, Math.round(o.eta.eta_seconds / 60))} min`
+      : o.rider_id ? ` · ${(o.eta.reason ?? '').replaceAll('_', ' ').toLowerCase()}` : '';
     item.innerHTML = `<div class="row"><b></b><span class="pill"></span></div><div class="dim"></div>`;
     item.querySelector('b').textContent = `…${o.id.slice(-6)}`;
     const pill = item.querySelector('.pill');
     pill.textContent = o.status.replace('_', ' ');
     pill.classList.add(o.status);
-    item.querySelector('.dim').textContent = `${o.rider_id ? `rider …${o.rider_id.slice(-5)}` : 'no rider yet'} · ${eta}`;
+    item.querySelector('.dim').textContent = `${o.rider_id ? `rider …${o.rider_id.slice(-5)}` : 'waiting for a rider'}${eta}`;
     if (o.delay.late) {
       const late = document.createElement('div');
       late.className = 'late';
@@ -239,6 +241,7 @@ $('start').addEventListener('click', async () => {
     const actors = await api('POST', '/api/eval/actors', { riders: 8, restaurants: 2, customers: 4, near, rider_capacity: 2 }, { auth: null });
     log(`created ${actors.riders.length} riders`);
     firstFit = true;
+    map.setView([near.lat, near.lng], 15); // the demo happens within about 2 km
     demo = { running: true, near, ...actors, jobs: new Map(), placed: 0 };
     demo.riders.forEach((r) => {
       r.pos = { lat: near.lat + (Math.random() - 0.5) * 0.02, lng: near.lng + (Math.random() - 0.5) * 0.02 };
