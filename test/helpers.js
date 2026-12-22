@@ -33,14 +33,14 @@ export function startLocations() {
   const redis = createRedis(redisUrl);
   const prefix = `test:${randomUUID()}:`;
   const locations = createLocationStore(redis, { prefix });
-const subscriber = redis.duplicate();
+  const subscriber = redis.duplicate();
   const events = createEvents({ publisher: redis, subscriber, prefix: `${prefix}events:` });
   const stop = async () => {
     await redis.del(`${prefix}geo`, `${prefix}seen`);
     redis.disconnect();
     subscriber.disconnect();
   };
-    return { redis, events, locations, stop };
+  return { redis, events, locations, stop };
 }
 
 // The real queue and worker, on keys of their own.

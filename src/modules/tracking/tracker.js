@@ -45,8 +45,16 @@ export function createTracker({ events, locations }) {
       if (!res.writableEnded) res.end();
     }
 
-    async function followRider(riderId) {
+    async function followRider(riderId, { readNow = false } = {}) {
       if (stopRider || closed) return;
+      if (readNow) {
+        // Just assigned: show where the rider is now instead of waiting for the next ping.
+        const found = await locations.get(riderId);
+        if (found.location) {
+          state.rider = found.location;
+          send('location', { ...found.location, at: found.last_seen });
+        }
+      }
       stopRider = await events.subscribe(riderTopic(riderId), ({ lat, lng, at }) => {
         state.rider = { lat, lng };
         send('location', { lat, lng, at });
@@ -59,7 +67,7 @@ export function createTracker({ events, locations }) {
       state.status = event.status;
       state.riderId = event.rider_id;
       send('status', event);
-      if (state.riderId) await followRider(state.riderId);
+      if (state.riderId) await followRider(state.riderId, { readNow: true });
       sendEta();
       if (FINAL.has(state.status)) {
         send('end', { status: state.status });

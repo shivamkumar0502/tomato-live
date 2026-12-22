@@ -136,10 +136,11 @@ test('a finished order sends its final state and closes', async () => {
 
 test('a closed browser tab frees its stream', async () => {
   const id = await newOrder('tab');
+  const before = tracker.openStreams();
   const stream = await openStream(id, customer.token);
   await stream.next('eta');
-  assert.equal(tracker.openStreams(), 1);
+  assert.equal(tracker.openStreams(), before + 1);
   await stream.cancel();
-  for (let i = 0; i < 100 && tracker.openStreams() > 0; i++) await new Promise((r) => setTimeout(r, 20));
-  assert.equal(tracker.openStreams(), 0);
+  for (let i = 0; i < 100 && tracker.openStreams() > before; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(tracker.openStreams(), before);
 });
