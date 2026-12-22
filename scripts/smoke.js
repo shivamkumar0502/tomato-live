@@ -8,6 +8,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 const DEFAULT_SECRET = 'whsec_aiopen_r2_test';
+const STEPS = 12;
 
 // HTTP/1.1 by default. Newer Node versions talk HTTP/2 to Render, and Render's edge
 // holds back a POST body sent on the same connection as an open stream (see README,
@@ -225,13 +226,23 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
       if (done.status !== 'DELIVERED') throw new Error(`status is ${done.status}`);
       return history;
     });
+
+    await step('support answers from the real order data', async () => {
+      const body = expect(
+        await call('POST', '/api/support/ask', { token: customer.token, body: { order_id: order.id, question: 'Where is my order?' } }),
+        200,
+        'support'
+      );
+      if (body.status !== 'DELIVERED') throw new Error(`support says status ${body.status}`);
+      return `answered by ${body.answered_by}: "${body.answer}"`;
+    });
   } catch {
     // The failed step was already printed. Later steps depend on it, so stop here.
   }
 
   const passed = results.filter((r) => r.ok).length;
-  log(`\n${passed} of ${results.length} steps passed${passed === results.length && passed === 11 ? ' 🎉' : ''}`);
-  return { ok: passed === 11 && results.length === 11, results };
+  log(`\n${passed} of ${results.length} steps passed${passed === STEPS ? ' 🎉' : ''}`);
+  return { ok: passed === STEPS, results };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
