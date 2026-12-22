@@ -32,6 +32,8 @@ curl localhost:3000/health
 | `POST /api/riders/:id/offers/:offerId/accept` | That rider | |
 | `GET /api/riders/:id` | That rider, admin | |
 | `GET /api/riders/nearby?lat=&lng=&radius_km=` | Admin | |
+| `POST /api/support/ask` | People on the order, admin | `{order_id, question}` |
+| `GET /api/support/delays` | Admin | Late active orders and a count per reason |
 | `POST /api/eval/actors` | Test hook, needs `EVAL_ENABLED=true` | See the problem statement |
 
 Send the token as `Authorization: Bearer <token>`. Every error looks like `{"error": {"code", "message"}}`.
@@ -85,7 +87,7 @@ Needs Redis running. The first run downloads a MongoDB binary for the in-memory 
 | M4 Dispatch | Done |
 | M5 Live tracking and ETA | Done |
 | M6 Payment webhook | Done |
-| M7 AI support | Planned |
+| M7 AI support and delay reasons | Done |
 | G1 Integration tests for dispatch races | Done, `test/dispatch.test.js` |
 
 ## AI usage log
@@ -98,3 +100,4 @@ Needs Redis running. The first run downloads a MongoDB binary for the in-memory 
 | 21 Dec | Claude | Generated Day 4: dispatch queue, offers, expiry and race tests |
 | 22 Dec | Claude | Generated Day 5: live tracking, ETA, webhook replay handling, Render blueprint |
 | 22 Dec | Claude | Generated the smoke test script, and traced a stuck request on the live server to HTTP/2 |
+| 22 Dec | Claude | Generated Day 6: AI support with Gemini tool calls, rule fallback, delay classification |

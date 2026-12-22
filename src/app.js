@@ -5,6 +5,7 @@ import { orderRoutes } from './modules/orders/routes.js';
 import { trackingRoutes } from './modules/tracking/routes.js';
 import { paymentRoutes } from './modules/payments/routes.js';
 import { riderRoutes } from './modules/riders/routes.js';
+import { supportRoutes } from './modules/support/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 
@@ -30,6 +31,7 @@ export function createApp(deps) {
   app.use('/api/orders', orderRoutes(deps));
   app.use('/api/riders', riderRoutes(deps));
   app.use('/api/payments', paymentRoutes(deps));
+  app.use('/api/support', supportRoutes(deps));
   if (deps.config.EVAL_ENABLED) app.use('/api/eval', evalRoutes(deps));
 
   // These two must stay last.

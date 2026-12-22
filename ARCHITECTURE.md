@@ -1,6 +1,6 @@
 # Architecture
 
-One deployable with separate modules. Built so far: auth, orders, payments, rider locations, dispatch, live tracking, eval hooks.
+One deployable with separate modules. Built so far: auth, orders, payments, rider locations, dispatch, live tracking, AI support, eval hooks.
 
 ```mermaid
 flowchart LR
@@ -131,3 +131,44 @@ flowchart LR
 `distance x 1.3 (roads are not straight) / 20 km/h`. Before pickup the distance is rider to restaurant plus restaurant to customer. When there is no honest number (no rider yet, rider location unknown) `eta_seconds` is `null` and `reason` says why, rather than a guess.
 
 Trade-off: no traffic or road data. A routing API would be more accurate, but adds a paid dependency and a network call per ping.
+
+## AI support
+
+```mermaid
+sequenceDiagram
+  participant C as Customer
+  participant A as API
+  participant G as Gemini
+  C->>A: POST /api/support/ask
+  A->>A: check access, load facts (order, rider, ETA, delay)
+  A->>G: question + tool list
+  G->>A: call get_order_status, get_eta, ...
+  A->>G: tool results, from the facts
+  G->>A: answer
+  A->>A: check the answer does not claim another status
+  A-->>C: answer + status, eta, delay from the database
+```
+
+**Why it cannot invent a status**
+
+1. Gemini sees only tool results, and the tools only read the facts of the order the user may see. It cannot ask for another order.
+2. The reply always includes `status`, `eta` and `delay` straight from the database, next to the answer.
+3. An answer that says delivered, cancelled or picked up when the order is not, is thrown away.
+4. No key, a timeout, an error or a rejected answer: the answer comes from rules instead (`answered_by: "rules"`). Support never goes down with the AI.
+
+### Delay reasons
+
+`classifyDelay` compares how long the order has been in its current stage with a limit per stage (`LIMITS` in `delays.js`), and gives a code for each problem:
+
+| Code | When |
+|---|---|
+| `AWAITING_PAYMENT` | Not paid 10 min after ordering |
+| `RESTAURANT_NOT_ACCEPTING` | Paid, not accepted in 5 min |
+| `KITCHEN_SLOW` | Accepted, not ready in 20 min |
+| `NO_RIDER_NEARBY` | Ready, no free rider found in 3 min |
+| `RIDERS_NOT_ACCEPTING` | Ready, offers expired without an answer |
+| `RIDER_SLOW_TO_PICKUP` | Rider assigned, not picked up in 15 min |
+| `DELIVERY_SLOW` | Picked up, not delivered in 30 min |
+| `RIDER_LOCATION_STALE` | The rider has sent no location for 60 s |
+
+Ops sees all late orders and a count per code at `GET /api/support/delays`. The limits are fixed numbers; a real system would learn them per restaurant and time of day.

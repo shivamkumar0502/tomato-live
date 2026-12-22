@@ -5,6 +5,7 @@ import { createRedis } from './db/redis.js';
 import { createDispatch } from './modules/dispatch/dispatch.js';
 import { createOfferBoard } from './modules/dispatch/offerBoard.js';
 import { createEvents } from './lib/events.js';
+import { createLlm } from './modules/support/llm.js';
 import { createTracker } from './modules/tracking/tracker.js';
 import { createLocationStore, startSweeper } from './modules/riders/locationStore.js';
 
@@ -15,6 +16,8 @@ const subscriber = redis.duplicate(); // a connection in subscribe mode can do n
 const events = createEvents({ publisher: redis, subscriber });
 const locations = createLocationStore(redis);
 const tracker = createTracker({ events, locations });
+const llm = createLlm({ apiKey: config.GEMINI_API_KEY, baseUrl: config.GEMINI_BASE_URL, model: config.GEMINI_MODEL });
+console.log(llm ? `AI support: ${config.GEMINI_MODEL}` : 'AI support: no GEMINI_API_KEY, answering from rules');
 const stopSweeper = startSweeper(locations);
 const dispatch = createDispatch({
   redisUrl: config.REDIS_URL,
@@ -25,7 +28,7 @@ const dispatch = createDispatch({
 });
 dispatch.start();
 
-const app = createApp({ config, locations, dispatch, events, tracker, pingMongo, pingRedis: () => redis.ping() });
+const app = createApp({ config, locations, dispatch, events, tracker, llm, pingMongo, pingRedis: () => redis.ping() });
 const server = app.listen(config.PORT, () => console.log(`Tomato Live on port ${config.PORT}`));
 
 // The host sends SIGTERM on every deploy. Finish open requests, then exit.
