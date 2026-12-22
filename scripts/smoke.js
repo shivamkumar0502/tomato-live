@@ -5,6 +5,8 @@
 //
 // Needs EVAL_ENABLED=true on the server. Creates test users and one order each run.
 import { createHmac, randomUUID } from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
 import { pathToFileURL } from 'node:url';
 
 const DEFAULT_SECRET = 'whsec_aiopen_r2_test';
@@ -44,6 +46,53 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
       json = { text };
     }
     return { status: res.status, body: json };
+  }
+
+  // A request on a brand new connection, never shared with an open stream.
+  function callFresh(method, path, { token, body } = {}) {
+    const url = new URL(base + path);
+    const client = url.protocol === 'https:' ? https : http;
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const req = client.request(
+        url,
+        {
+          method,
+          agent: false,
+          headers: {
+            ...(data && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }),
+            ...(token && { Authorization: `Bearer ${token}` }),
+          },
+        },
+        (res) => {
+          let text = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => (text += chunk));
+          res.on('end', () => {
+            let json;
+            try {
+              json = JSON.parse(text);
+            } catch {
+              json = { text };
+            }
+            resolve({ status: res.statusCode, body: json });
+          });
+        }
+      );
+      req.setTimeout(20_000, () => req.destroy(new Error(`${method} ${path} timed out`)));
+      req.on('error', reject);
+      req.end(data);
+    });
+  }
+
+  async function timed(work) {
+    const started = Date.now();
+    try {
+      await work();
+      return `${Date.now() - started} ms`;
+    } catch (err) {
+      return `failed after ${Date.now() - started} ms (${err.name})`;
+    }
   }
 
   function expect(res, status, what) {
@@ -173,8 +222,15 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
           // Once the stream is live, drive the order to the end and watch it follow.
           if (!moved && seen.has('eta')) {
             moved = true;
+            // Diagnosis: is a request slow because the stream is open, and is it only fetch?
+            const viaFetch = await timed(() => fetch(`${base}/health`, { signal: AbortSignal.timeout(8000) }).then((r) => r.text()));
+            const viaNewConnection = await timed(() => callFresh('GET', '/health'));
+            log(`   while the stream is open: /health with fetch ${viaFetch}, on a new connection ${viaNewConnection}`);
+            log(`   node ${process.version}`);
             for (const status of ['PICKED_UP', 'DELIVERED']) {
-              expect(await call('POST', `/api/orders/${order.id}/status`, { token: rider.token, body: { status } }), 200, status);
+              const took = Date.now();
+              expect(await callFresh('POST', `/api/orders/${order.id}/status`, { token: rider.token, body: { status } }), 200, status);
+              timeline.push(`${status} took ${Date.now() - took} ms`);
             }
             timeline.push(`DELIVERED sent@${((Date.now() - started) / 1000).toFixed(1)}s`);
           }
