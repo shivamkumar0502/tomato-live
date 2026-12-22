@@ -206,13 +206,29 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
       const timer = setTimeout(() => controller.abort(), 30_000);
       const started = Date.now();
       const timeline = []; // what arrived and when, to explain a failure
+      log(`   node ${process.version}, undici ${process.versions.undici}`);
       try {
         const res = await fetch(`${base}/api/orders/${order.id}/track?access_token=${customer.token}`, { signal: controller.signal });
         if (res.status !== 200) throw new Error(`track: got ${res.status}`);
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         const seen = new Set();
         let buffer = '';
-        let moved = false;
+        let driving = null;
+        let driveError = null;
+        const drive = async () => {
+          // Diagnosis: is a request slow because the stream is open, and is it only fetch?
+          const viaFetch = await timed(() => fetch(`${base}/health`, { signal: AbortSignal.timeout(8000) }).then((r) => r.text()));
+          const viaNewConnection = await timed(() => callFresh('GET', '/health'));
+          log(`   while the stream is open: /health with fetch ${viaFetch}, on a new connection ${viaNewConnection}`);
+          for (const status of ['PICKED_UP', 'DELIVERED']) {
+            const took = Date.now();
+            // SMOKE_POST_WITH_FETCH=1 sends these the way most test clients would.
+            const send = process.env.SMOKE_POST_WITH_FETCH ? call : callFresh;
+            expect(await send('POST', `/api/orders/${order.id}/status`, { token: rider.token, body: { status } }), 200, status);
+            timeline.push(`${status} took ${Date.now() - took} ms`);
+          }
+          timeline.push(`DELIVERED sent@${((Date.now() - started) / 1000).toFixed(1)}s`);
+        };
         let lastEta = null;
         for (;;) {
           const { value, done } = await reader.read();
@@ -228,23 +244,16 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
             if (name === 'eta') lastEta = JSON.parse(/^data: (.+)$/m.exec(block)[1]);
           }
           // Once the stream is live, drive the order to the end and watch it follow.
-          if (!moved && seen.has('eta')) {
-            moved = true;
-            // Diagnosis: is a request slow because the stream is open, and is it only fetch?
-            const viaFetch = await timed(() => fetch(`${base}/health`, { signal: AbortSignal.timeout(8000) }).then((r) => r.text()));
-            const viaNewConnection = await timed(() => callFresh('GET', '/health'));
-            log(`   while the stream is open: /health with fetch ${viaFetch}, on a new connection ${viaNewConnection}`);
-            log(`   node ${process.version}`);
-            for (const status of ['PICKED_UP', 'DELIVERED']) {
-              const took = Date.now();
-              // SMOKE_POST_WITH_FETCH=1 sends these the way most test clients would.
-              const send = process.env.SMOKE_POST_WITH_FETCH ? call : callFresh;
-              expect(await send('POST', `/api/orders/${order.id}/status`, { token: rider.token, body: { status } }), 200, status);
-              timeline.push(`${status} took ${Date.now() - took} ms`);
-            }
-            timeline.push(`DELIVERED sent@${((Date.now() - started) / 1000).toFixed(1)}s`);
+          // Not awaited: the stream keeps being read meanwhile, as a real app would.
+          if (!driving && seen.has('eta')) {
+            driving = drive().catch((err) => {
+              driveError = err;
+              controller.abort(); // stop waiting for a stream that will not end
+            });
           }
         }
+        await driving;
+        if (driveError) throw driveError;
         for (const name of ['status', 'location', 'eta', 'end']) if (!seen.has(name)) throw new Error(`no "${name}" event`);
         return `last ETA phase ${lastEta?.phase}`;
       } catch (err) {
