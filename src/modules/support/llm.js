@@ -1,8 +1,8 @@
 // Talks to Gemini through its OpenAI-compatible chat API. Plain fetch, no SDK.
 //
-// reasoningEffort: how long the model "thinks" before answering. Our questions are
-// simple, so "minimal" keeps answers fast; more thinking made calls take over 10 s.
-export function createLlm({ apiKey, baseUrl, model, reasoningEffort = 'minimal', timeoutMs = 6000 }) {
+// reasoningEffort: how long the model "thinks" before answering. Less is faster, but
+// not every model accepts every level (gemini-3.8-flash refuses "minimal").
+export function createLlm({ apiKey, baseUrl, model, reasoningEffort = 'low', timeoutMs = 6000 }) {
   if (!apiKey) return null;
 
   return async function chat({ messages, tools, deadline = Date.now() + timeoutMs }) {
