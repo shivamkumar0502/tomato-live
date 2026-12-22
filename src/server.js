@@ -26,6 +26,7 @@ const dispatch = createDispatch({
   board: createOfferBoard(redis),
   events,
   radiusKm: config.DISPATCH_RADIUS_KM,
+  surgeRadiusKm: config.DISPATCH_SURGE_RADIUS_KM,
 });
 dispatch.start();
 

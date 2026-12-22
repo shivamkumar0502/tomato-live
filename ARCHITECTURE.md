@@ -109,11 +109,22 @@ The slot is taken when the offer is made, not when it is accepted: `usedSlots` g
 
 The accept filter includes `expiresAt > now`, so it fails with `409 OFFER_EXPIRED` even if the expiry job is late. The order moves to the next rider.
 
+### Surge
+
+When orders outnumber free riders:
+
+1. **Wider net.** No free rider within `DISPATCH_RADIUS_KM` (5): look within `DISPATCH_SURGE_RADIUS_KM` (10). Nearer riders still come first.
+2. **No line jumping.** A new order that finds a free rider, while older orders already wait for one, does not take it. It joins the line, and the sweep serves the line oldest first. This costs the new order up to a second.
+
+Trade-off: the line is city-wide. A real system would keep one line per zone, so a wait in one area does not slow another.
+
 ### When things break
 
 - **The queue is lost** (Redis restart): MongoDB still knows which orders wait. A sweep every 5 seconds finds them, and offers that should have expired.
 - **No rider is free:** the order waits, and is tried again by the sweep and whenever a slot is freed.
 - **Everyone was asked:** start again with the rider who was asked the longest ago.
+
+These are tested on purpose in `test/failures.test.js` (failure drills): a worker that crashed right after making an offer, Redis forgetting every rider position, a worker that was down while orders became READY, and a late accept after the expiry job was lost. In each, no order is lost and no rider goes over capacity.
 
 ## Live tracking
 

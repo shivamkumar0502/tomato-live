@@ -40,7 +40,9 @@ export function startLocations() {
     redis.disconnect();
     subscriber.disconnect();
   };
-  return { redis, events, locations, stop };
+  // Forget every rider position, as a Redis restart without saved data would.
+  const wipe = () => redis.del(`${prefix}geo`, `${prefix}seen`);
+  return { redis, events, locations, stop, wipe };
 }
 
 // The real queue and worker, on keys of their own.

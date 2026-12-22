@@ -19,6 +19,8 @@ const schema = z.object({
   // memory: cheapest, right for one server. redis: shared by several servers.
   RATE_LIMIT_STORE: z.enum(['memory', 'redis']).default('memory'),
   DISPATCH_RADIUS_KM: z.coerce.number().positive().max(50).default(5),
+  // When nobody is free within the radius above, dispatch looks this far.
+  DISPATCH_SURGE_RADIUS_KM: z.coerce.number().positive().max(50).default(10),
   // z.coerce.boolean() would turn the text "false" into true, so compare text.
   EVAL_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
 });

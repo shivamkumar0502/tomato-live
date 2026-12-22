@@ -45,7 +45,9 @@ Or open [/docs](https://tomato-live-itbh.onrender.com/docs), press **Authorize**
 | G1 Integration tests for dispatch races | Done | `test/dispatch.test.js` |
 | G2 Simulator: 300 orders, 100 moving riders | Done | `scripts/load.js` |
 | Bonus: rate limiting | Done | `src/middleware/rateLimit.js` |
-| Bonus: batching two orders, surge-aware assignment | Not built | |
+| Bonus: surge-aware assignment | Done | `src/modules/dispatch/dispatch.js`, `test/surge.test.js` |
+| Failure drills: worker crash, lost positions, worker downtime | Done | `test/failures.test.js` |
+| Bonus: batching two orders | Not built | |
 
 ## Load test on the live server
 
@@ -168,5 +170,6 @@ Claude (Anthropic) was used throughout as a pair programmer: it proposed designs
 | 23 Dec | Claude | Lean order reads, in-memory rate limits, instant health check for Render, retries in the load test |
 | 23 Dec | Claude | Final README; moving riders in the simulator |
 | 23 Dec | Claude | Ops page: live map, order list with ETA and delays, SSE viewer, in-browser demo |
+| 23 Dec | Claude | Surge-aware dispatch (wider radius, no line jumping) and failure drill tests |
 
 My choices: MongoDB over Postgres (I know it better and can explain it), JavaScript over TypeScript, Render, Gemini. Choices made from measurements on the live server: `gemini-2.5-flash` after timing six models (stable over fastest), and moving the database to Singapore after the load test.
