@@ -5,11 +5,17 @@
 //
 // Needs EVAL_ENABLED=true on the server. Creates test users and one order each run.
 import { createHmac, randomUUID } from 'node:crypto';
-import http from 'node:http';
-import https from 'node:https';
 import { pathToFileURL } from 'node:url';
 
 const DEFAULT_SECRET = 'whsec_aiopen_r2_test';
+
+// HTTP/1.1 by default. Newer Node versions talk HTTP/2 to Render, and Render's edge
+// holds back a POST body sent on the same connection as an open stream (see README,
+// Known issues). SMOKE_HTTP2=1 turns HTTP/2 back on to see it.
+if (!process.env.SMOKE_HTTP2) {
+  const { Agent, setGlobalDispatcher } = await import('undici');
+  setGlobalDispatcher(new Agent({ allowH2: false }));
+}
 
 export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = console.log, offerWaitMs = 75_000 } = {}) {
   base = base.replace(/\/+$/, '');
@@ -46,53 +52,6 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
       json = { text };
     }
     return { status: res.status, body: json };
-  }
-
-  // A request on a brand new connection, never shared with an open stream.
-  function callFresh(method, path, { token, body } = {}) {
-    const url = new URL(base + path);
-    const client = url.protocol === 'https:' ? https : http;
-    const data = body === undefined ? undefined : JSON.stringify(body);
-    return new Promise((resolve, reject) => {
-      const req = client.request(
-        url,
-        {
-          method,
-          agent: false,
-          headers: {
-            ...(data && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }),
-            ...(token && { Authorization: `Bearer ${token}` }),
-          },
-        },
-        (res) => {
-          let text = '';
-          res.setEncoding('utf8');
-          res.on('data', (chunk) => (text += chunk));
-          res.on('end', () => {
-            let json;
-            try {
-              json = JSON.parse(text);
-            } catch {
-              json = { text };
-            }
-            resolve({ status: res.statusCode, body: json });
-          });
-        }
-      );
-      req.setTimeout(20_000, () => req.destroy(new Error(`${method} ${path} timed out`)));
-      req.on('error', reject);
-      req.end(data);
-    });
-  }
-
-  async function timed(work) {
-    const started = Date.now();
-    try {
-      await work();
-      return `${Date.now() - started} ms`;
-    } catch (err) {
-      return `failed after ${Date.now() - started} ms (${err.name})`;
-    }
   }
 
   function expect(res, status, what) {
@@ -206,8 +165,7 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
       const timer = setTimeout(() => controller.abort(), 30_000);
       const started = Date.now();
       const timeline = []; // what arrived and when, to explain a failure
-      log(`   node ${process.version}, undici ${process.versions.undici}`);
-      try {
+            try {
         const res = await fetch(`${base}/api/orders/${order.id}/track?access_token=${customer.token}`, { signal: controller.signal });
         if (res.status !== 200) throw new Error(`track: got ${res.status}`);
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -216,15 +174,9 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
         let driving = null;
         let driveError = null;
         const drive = async () => {
-          // Diagnosis: is a request slow because the stream is open, and is it only fetch?
-          const viaFetch = await timed(() => fetch(`${base}/health`, { signal: AbortSignal.timeout(8000) }).then((r) => r.text()));
-          const viaNewConnection = await timed(() => callFresh('GET', '/health'));
-          log(`   while the stream is open: /health with fetch ${viaFetch}, on a new connection ${viaNewConnection}`);
           for (const status of ['PICKED_UP', 'DELIVERED']) {
             const took = Date.now();
-            // SMOKE_POST_WITH_FETCH=1 sends these the way most test clients would.
-            const send = process.env.SMOKE_POST_WITH_FETCH ? call : callFresh;
-            expect(await send('POST', `/api/orders/${order.id}/status`, { token: rider.token, body: { status } }), 200, status);
+            expect(await call('POST', `/api/orders/${order.id}/status`, { token: rider.token, body: { status } }), 200, status);
             timeline.push(`${status} took ${Date.now() - took} ms`);
           }
           timeline.push(`DELIVERED sent@${((Date.now() - started) / 1000).toFixed(1)}s`);
@@ -282,7 +234,7 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
   return { ok: passed === 11 && results.length === 11, results };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const base = process.argv[2] ?? 'http://localhost:3000';
   const { ok } = await runSmoke(base, { webhookSecret: process.env.WEBHOOK_SECRET ?? DEFAULT_SECRET });
   process.exit(ok ? 0 : 1);
