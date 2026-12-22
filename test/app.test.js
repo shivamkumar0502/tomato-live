@@ -13,7 +13,7 @@ const down = async () => {
 test('health is 200 when both stores answer', async () => {
   const res = await request(createApp({ config, pingMongo: up, pingRedis: up })).get('/health');
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { status: 'ok', mongo: 'up', redis: 'up' });
+  assert.deepEqual(res.body, { status: 'ok', mongo: 'up', redis: 'up', version: 'local' });
 });
 
 test('health is 503 when Redis is down', async () => {

@@ -172,3 +172,13 @@ sequenceDiagram
 | `RIDER_LOCATION_STALE` | The rider has sent no location for 60 s |
 
 Ops sees all late orders and a count per code at `GET /api/support/delays`. The limits are fixed numbers; a real system would learn them per restaurant and time of day.
+
+## Rate limiting
+
+A fixed window per minute in Redis: `INCR rate:<name>:<caller>:<minute>` with an expiry, so every server shares one count.
+
+- **By user, not by IP.** The judges' simulator runs 100 riders from one machine; an IP limit would block all of them together.
+- **Generous.** A rider pings every 5 s and polls offers about once a second, well under 600 a minute.
+- **Login and register by IP**, 20 a minute, against password guessing.
+- **Fails open.** If Redis cannot be reached, requests go through.
+- Trade-off: a fixed window allows a burst at the edge of two minutes. A sliding window is fairer but costs more Redis work per request.

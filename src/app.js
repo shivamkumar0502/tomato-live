@@ -1,4 +1,7 @@
 import express from 'express';
+import swaggerUi from 'swagger-ui-express';
+import { openapi } from './docs/openapi.js';
+import { callerKey } from './middleware/rateLimit.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
@@ -13,6 +16,7 @@ import { errorHandler, notFound } from './middleware/errors.js';
 export function createApp(deps) {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1); // behind Render's proxy: req.ip is the real client
 
   app.use(
     express.json({
@@ -26,6 +30,28 @@ export function createApp(deps) {
   );
 
   app.use(healthRoutes(deps));
+  app.get('/openapi.json', (_req, res) => res.json(openapi));
+  app.use('/docs', swaggerUi.serve, swaggerUi.setup(openapi, { customSiteTitle: 'Tomato Live API' }));
+
+  // Rate limits, when a limiter is given (tests leave it out). The payment webhook
+  // and the eval hook are not limited: one is signed, the other is for the judges.
+  if (deps.limiter) {
+    const { limiter, config } = deps;
+    app.use(
+      ['/api/auth/login', '/api/auth/register'],
+      limiter({ name: 'auth', max: config.AUTH_RATE_LIMIT_PER_MINUTE, key: (req) => `ip:${req.ip}` })
+    );
+    app.use(
+      '/api',
+      limiter({
+        name: 'api',
+        max: config.RATE_LIMIT_PER_MINUTE,
+        key: callerKey(config.JWT_SECRET),
+        skip: (req) => req.path.startsWith('/eval/') || req.path === '/payments/webhook',
+      })
+    );
+  }
+
   app.use('/api/auth', authRoutes(deps));
   app.use('/api/orders', trackingRoutes(deps)); // before orderRoutes, which needs a header token
   app.use('/api/orders', orderRoutes(deps));
