@@ -147,6 +147,8 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
     await step('customer sees live status, location and ETA, then the stream closes', async () => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 30_000);
+      const started = Date.now();
+      const timeline = []; // what arrived and when, to explain a failure
       try {
         const res = await fetch(`${base}/api/orders/${order.id}/track?access_token=${customer.token}`, { signal: controller.signal });
         if (res.status !== 200) throw new Error(`track: got ${res.status}`);
@@ -165,6 +167,7 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
             const name = /^event: (.+)$/m.exec(block)?.[1];
             if (!name) continue;
             seen.add(name);
+            timeline.push(`${name}@${((Date.now() - started) / 1000).toFixed(1)}s`);
             if (name === 'eta') lastEta = JSON.parse(/^data: (.+)$/m.exec(block)[1]);
           }
           // Once the stream is live, drive the order to the end and watch it follow.
@@ -173,10 +176,17 @@ export async function runSmoke(base, { webhookSecret = DEFAULT_SECRET, log = con
             for (const status of ['PICKED_UP', 'DELIVERED']) {
               expect(await call('POST', `/api/orders/${order.id}/status`, { token: rider.token, body: { status } }), 200, status);
             }
+            timeline.push(`DELIVERED sent@${((Date.now() - started) / 1000).toFixed(1)}s`);
           }
         }
         for (const name of ['status', 'location', 'eta', 'end']) if (!seen.has(name)) throw new Error(`no "${name}" event`);
         return `last ETA phase ${lastEta?.phase}`;
+      } catch (err) {
+        const now = await call('GET', `/api/orders/${order.id}`, { token: customer.token });
+        throw new Error(
+          `${err.message}\n   events received: ${timeline.join(', ') || 'none'}` +
+            `\n   order status on the server: ${now.body.status}`
+        );
       } finally {
         clearTimeout(timer);
       }
