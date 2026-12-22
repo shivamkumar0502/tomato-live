@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { openapi } from './docs/openapi.js';
@@ -9,6 +10,7 @@ import { trackingRoutes } from './modules/tracking/routes.js';
 import { paymentRoutes } from './modules/payments/routes.js';
 import { riderRoutes } from './modules/riders/routes.js';
 import { supportRoutes } from './modules/support/routes.js';
+import { opsRoutes } from './modules/ops/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 
@@ -31,6 +33,10 @@ export function createApp(deps) {
 
   app.use(healthRoutes(deps));
   app.get('/openapi.json', (_req, res) => res.json(openapi));
+  // The ops page: a map of riders and orders, and a demo that drives them.
+  const opsPage = fileURLToPath(new URL('./public/ops.html', import.meta.url));
+  app.get('/ops', (_req, res) => res.sendFile(opsPage));
+  app.get('/', (_req, res) => res.redirect('/ops'));
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openapi, { customSiteTitle: 'Tomato Live API' }));
 
   // Rate limits, when a limiter is given (tests leave it out). The payment webhook
@@ -58,6 +64,7 @@ export function createApp(deps) {
   app.use('/api/riders', riderRoutes(deps));
   app.use('/api/payments', paymentRoutes(deps));
   app.use('/api/support', supportRoutes(deps));
+  app.use('/api/ops', opsRoutes(deps));
   if (deps.config.EVAL_ENABLED) app.use('/api/eval', evalRoutes(deps));
 
   // These two must stay last.

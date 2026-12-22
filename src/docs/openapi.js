@@ -286,6 +286,13 @@ export const openapi = {
     '/api/support/delays': {
       get: { tags: ['Support'], summary: 'Late orders and a count per reason (admin)', responses: { 200: ok('Report'), ...pick(401, 403) } },
     },
+    '/api/ops/snapshot': {
+      get: {
+        tags: ['System'], summary: 'Everything the ops map shows (admin)',
+        description: 'Online riders with slots, active orders with ETA and delay, counts per status, and orders with more than one accepted offer (always 0).',
+        responses: { 200: ok('Snapshot'), ...pick(401, 403) },
+      },
+    },
     '/api/eval/actors': {
       post: {
         tags: ['Test hooks'], summary: 'Create test users with tokens', security: [],

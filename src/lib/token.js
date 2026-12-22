@@ -35,7 +35,10 @@ export function readToken(token, secret, now = Date.now()) {
   const hit = verified.get(token);
   if (hit && hit.secret === secret && hit.expiresAt > now) return hit.user;
 
-  const payload = jwt.verify(token, keyFor(secret), { algorithms: [ALGORITHM] });
+  const payload = jwt.verify(token, keyFor(secret), {
+    algorithms: [ALGORITHM],
+    clockTimestamp: Math.floor(now / 1000), // the same clock as the cache check above
+  });
   const user = { id: payload.sub, role: payload.role };
   if (verified.size >= MAX_CACHED) verified.delete(verified.keys().next().value);
   verified.set(token, { secret, user, expiresAt: payload.exp * 1000 });

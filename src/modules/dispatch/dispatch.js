@@ -10,12 +10,18 @@ export const OFFER_TTL_MS = 30_000;
 //   offer  - an order is READY, find it a rider
 //   expire - 30 seconds are over, take the offer back and try the next rider
 //   sweep  - look for anything left behind (no rider was free, or Redis lost the queue)
+//
+// Surge (more waiting orders than free riders):
+//   - no free rider within radiusKm: look again within surgeRadiusKm
+//   - a new order does not jump the line: while older orders still wait for a rider,
+//     it joins the line and the sweep serves the line oldest first
 export function createDispatch({
   redisUrl,
   locations,
   board,
   events,
   radiusKm = 5,
+  surgeRadiusKm = radiusKm * 2,
   ttlMs = OFFER_TTL_MS,
   sweepEveryMs = 5000,
   prefix = 'bull',
@@ -38,40 +44,61 @@ export function createDispatch({
   // Many slots can free up together, but one sweep per second is enough for all of them.
   const requestSweep = () => add('sweep', {}, { deduplication: { id: 'sweep', ttl: 1000 } });
 
-  async function offerToNextRider(orderId) {
+  // Free riders around the pickup who may get this order, best first.
+  async function candidates(order, km) {
+    const { lat, lng } = order.pickupLocation ?? {};
+    // Without a pickup point nobody can be near it. Treat it like "no rider found".
+    if (lat == null) return [];
+    const nearby = (await locations.nearby({ lat, lng, radiusKm: km, limit: 200 })).map((r) => r.rider_id);
+    if (nearby.length === 0) return [];
+    const [free, history] = await Promise.all([
+      User.find({ _id: { $in: nearby }, ...hasFreeSlot }).select('_id').lean(),
+      Offer.find({ orderId: order._id }).select('riderId createdAt').lean(),
+    ]);
+    return rankRiders({
+      nearby,
+      free: free.map((u) => String(u._id)),
+      history: history.map((o) => ({ riderId: String(o.riderId), createdAt: o.createdAt })),
+    });
+  }
+
+  // Older orders already waiting for a rider (they were tried and found nobody).
+  const olderOrdersWaiting = (order) =>
+    Order.exists({ status: 'READY', riderId: null, offerId: null, lastTriedAt: { $ne: null }, _id: { $lt: order._id } });
+
+  async function waitInLine(orderId) {
+    await Order.updateOne({ _id: orderId }, { lastTriedAt: new Date() });
+    return null;
+  }
+
+  // newOrder: called for an order that just became READY (not from the line).
+  async function offerToNextRider(orderId, { newOrder = false } = {}) {
     const order = await Order.findById(orderId).lean();
     if (!order || order.status !== 'READY' || order.riderId || order.offerId) return null;
 
-    const { lat, lng } = order.pickupLocation ?? {};
-    // Without a pickup point nobody can be near it. Treat it like "no rider found".
-    const nearby =
-      lat == null ? [] : (await locations.nearby({ lat, lng, radiusKm, limit: 200 })).map((r) => r.rider_id);
-    if (nearby.length > 0) {
-      const [free, history] = await Promise.all([
-        User.find({ _id: { $in: nearby }, ...hasFreeSlot }).select('_id').lean(),
-        Offer.find({ orderId }).select('riderId createdAt').lean(),
-      ]);
-      const ranked = rankRiders({
-        nearby,
-        free: free.map((u) => String(u._id)),
-        history: history.map((o) => ({ riderId: String(o.riderId), createdAt: o.createdAt })),
-      });
+    let ranked = await candidates(order, radiusKm);
+    if (ranked.length === 0 && surgeRadiusKm > radiusKm) ranked = await candidates(order, surgeRadiusKm);
+    if (ranked.length === 0) return waitInLine(orderId); // the next sweep or freed slot tries again
 
-      for (const riderId of ranked.slice(0, 10)) {
-        const { result: offer, reason } = await createOffer({ orderId, riderId, ttlMs });
-        if (offer) {
-          await add('expire', { offerId: String(offer._id) }, { delay: ttlMs + 50 });
-          await board.add({ riderId, offerId: offer._id, orderId, expiresAt: offer.expiresAt });
-          return offer;
-        }
-        if (reason === 'ORDER_NOT_WAITING') return null; // someone else is handling it
-        // RIDER_FULL: another order took the last slot a moment ago, try the next rider
-      }
+    if (newOrder && (await olderOrdersWaiting(order))) {
+      // Riders are short and others came first: join the line, and let the sweep
+      // serve it oldest first. Costs this order up to a second.
+      await waitInLine(orderId);
+      await requestSweep();
+      return null;
     }
 
-    // Nobody is free. The order goes to the back of the line for the next sweep.
-    await Order.updateOne({ _id: orderId }, { lastTriedAt: new Date() });
-    return null;
+    for (const riderId of ranked.slice(0, 10)) {
+      const { result: offer, reason } = await createOffer({ orderId, riderId, ttlMs });
+      if (offer) {
+        await add('expire', { offerId: String(offer._id) }, { delay: ttlMs + 50 });
+        await board.add({ riderId, offerId: offer._id, orderId, expiresAt: offer.expiresAt });
+        return offer;
+      }
+      if (reason === 'ORDER_NOT_WAITING') return null; // someone else is handling it
+      // RIDER_FULL: another order took the last slot a moment ago, try the next rider
+    }
+    return waitInLine(orderId);
   }
 
   async function expire(offerId) {
@@ -135,7 +162,7 @@ export function createDispatch({
 
     start() {
       const handlers = {
-        offer: ({ orderId }) => offerToNextRider(orderId),
+        offer: ({ orderId }) => offerToNextRider(orderId, { newOrder: true }),
         expire: ({ offerId }) => expire(offerId),
         sweep,
       };
