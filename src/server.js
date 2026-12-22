@@ -16,8 +16,8 @@ const subscriber = redis.duplicate(); // a connection in subscribe mode can do n
 const events = createEvents({ publisher: redis, subscriber });
 const locations = createLocationStore(redis);
 const tracker = createTracker({ events, locations });
-const llm = createLlm({ apiKey: config.GEMINI_API_KEY, baseUrl: config.GEMINI_BASE_URL, model: config.GEMINI_MODEL });
-console.log(llm ? `AI support: ${config.GEMINI_MODEL}` : 'AI support: no GEMINI_API_KEY, answering from rules');
+const llm = createLlm({ apiKey: config.GEMINI_API_KEY, baseUrl: config.GEMINI_BASE_URL, model: config.GEMINI_MODEL, reasoningEffort: config.GEMINI_REASONING });
+console.log(llm ? `AI support: ${config.GEMINI_MODEL}, reasoning ${config.GEMINI_REASONING}` : 'AI support: no GEMINI_API_KEY, answering from rules');
 const stopSweeper = startSweeper(locations);
 const dispatch = createDispatch({
   redisUrl: config.REDIS_URL,

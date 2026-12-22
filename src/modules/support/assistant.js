@@ -1,6 +1,8 @@
 import { TOOLS } from './facts.js';
 
 const MAX_ROUNDS = 4;
+// The whole AI answer, all rounds together. After this the customer gets the rule answer.
+const AI_BUDGET_MS = 8000;
 
 const SYSTEM = `You are Tomato's delivery support assistant.
 Answer the customer's question about their order using ONLY the results of your tools.
@@ -61,13 +63,14 @@ export function ruleAnswer(question, facts) {
 export async function answerQuestion({ question, facts, llm }) {
   if (llm) {
     const used = [];
+    const deadline = Date.now() + AI_BUDGET_MS;
     try {
       const messages = [
         { role: 'system', content: SYSTEM },
         { role: 'user', content: question },
       ];
       for (let round = 0; round < MAX_ROUNDS; round++) {
-        const message = await llm({ messages, tools: toolSpecs });
+        const message = await llm({ messages, tools: toolSpecs, deadline });
         // Sent back unchanged: Gemini needs its own fields (thought signatures) on the next turn.
         messages.push(message);
         if (!message.tool_calls?.length) {
@@ -86,7 +89,7 @@ export async function answerQuestion({ question, facts, llm }) {
         }
       }
     } catch (err) {
-      console.error('AI support failed, answering from rules:', err.message);
+      console.error(`AI support failed after ${AI_BUDGET_MS - (deadline - Date.now())} ms, answering from rules:`, err.message);
     }
   }
   return { answer: ruleAnswer(question, facts), answered_by: 'rules', tools_used: Object.keys(TOOLS) };
