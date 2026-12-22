@@ -3,6 +3,7 @@
 Order dispatch and live tracking backend for a food delivery city: orders, payments, nearest-rider dispatch with zero double assignment, live tracking with ETA, and an AI support assistant that answers only from real order data.
 
 - **Live:** https://tomato-live-itbh.onrender.com (free plan: the first request after a quiet spell can take up to a minute)
+- **Ops map:** https://tomato-live-itbh.onrender.com/ops: log in with the demo admin and press **Start demo** to watch riders being dispatched, driving and delivering, all through the real API
 - **API docs:** https://tomato-live-itbh.onrender.com/docs
 - **Design:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -81,6 +82,8 @@ The first run delivered 122 of 300 with over 700 errors. Profiling and fixing it
 | `GET /api/support/delays` | Admin | Late active orders and a count per reason |
 | `POST /api/eval/actors` | Test hook, needs `EVAL_ENABLED=true` | `{riders, restaurants, customers, near, rider_capacity}` |
 | `GET /health`, `GET /health/live` | Anyone | Full check (and deployed commit), instant check |
+| `GET /api/ops/snapshot` | Admin | Riders, active orders with ETA, counts, double assignments |
+| `GET /ops` | Anyone (data needs admin login) | Ops map with a live demo |
 | `GET /docs`, `GET /openapi.json` | Anyone | |
 
 Send the token as `Authorization: Bearer <token>`. Every error looks like `{"error": {"code", "message", "details"}}`.
@@ -164,5 +167,6 @@ Claude (Anthropic) was used throughout as a pair programmer: it proposed designs
 | 23 Dec | Claude | Profiled CPU under full load; JWT checks were 15% of it. Cached verified tokens: CPU down 36% |
 | 23 Dec | Claude | Lean order reads, in-memory rate limits, instant health check for Render, retries in the load test |
 | 23 Dec | Claude | Final README; moving riders in the simulator |
+| 23 Dec | Claude | Ops page: live map, order list with ETA and delays, SSE viewer, in-browser demo |
 
 My choices: MongoDB over Postgres (I know it better and can explain it), JavaScript over TypeScript, Render, Gemini. Choices made from measurements on the live server: `gemini-2.5-flash` after timing six models (stable over fastest), and moving the database to Singapore after the load test.

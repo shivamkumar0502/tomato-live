@@ -65,7 +65,17 @@ export function createLocationStore(redis, { prefix = 'riders:' } = {}) {
   // Takes riders who were silent for 60 seconds offline. Returns their ids.
   const sweep = (now = Date.now()) => redis.eval(SWEEP, 2, geo, seen, now - OFFLINE_AFTER_MS);
 
-  return { save, get, nearby, sweep };
+  // Every online rider and where they are, for the ops map.
+  async function listOnline(limit = 500, now = Date.now()) {
+    const ids = await redis.zrangebyscore(seen, now - OFFLINE_AFTER_MS, '+inf', 'LIMIT', 0, limit);
+    if (ids.length === 0) return [];
+    const positions = await redis.geopos(geo, ...ids);
+    return ids
+      .map((id, i) => positions[i] && { id, lat: Number(positions[i][1]), lng: Number(positions[i][0]) })
+      .filter(Boolean);
+  }
+
+  return { save, get, nearby, sweep, listOnline };
 }
 
 export function startSweeper(store, everyMs = 5000) {
