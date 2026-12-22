@@ -116,3 +116,4 @@ Needs Redis running. The first run downloads a MongoDB binary for the in-memory 
 | 22 Dec | Claude | Generated Day 6: AI support with Gemini tool calls, rule fallback, delay classification |
 | 22 Dec | Claude | Traced slow AI answers on the live server to model thinking time; added timing script |
 | 23 Dec | Claude | Generated Day 7: OpenAPI docs, rate limiting, load test script |
+| 23 Dec | Claude | Profiled CPU under full load; JWT checks were 15% of it. Cached verified tokens: CPU down 36% |

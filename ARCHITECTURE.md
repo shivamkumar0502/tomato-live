@@ -182,3 +182,15 @@ A fixed window per minute in Redis: `INCR rate:<name>:<caller>:<minute>` with an
 - **Login and register by IP**, 20 a minute, against password guessing.
 - **Fails open.** If Redis cannot be reached, requests go through.
 - Trade-off: a fixed window allows a burst at the edge of two minutes. A sliding window is fairer but costs more Redis work per request.
+
+## Performance on the free plan
+
+Render's free instance gets 0.15 CPU. Profiling the full judges' load (100 riders, 300 orders in 2 minutes) with Node's `--cpu-prof` showed:
+
+- The code itself is fast: on a normal machine every endpoint answers in under 10 ms (p95).
+- The whole run needed 20.1 s of CPU in 137 s, about 0.147 CPU on average: right at Render's limit, so requests queued.
+- The biggest single cost was the JWT library: it turned the secret into a key on every request (first trying it as a public key and failing), and each request was checked twice (rate limit and auth).
+
+Fix: the key is made once, and a verified token is remembered until it expires. Riders send the same token every second, so most checks now cost nothing. Same load: **12.9 s of CPU, 36% less**.
+
+Trade-off of the cache: a token stays valid until it expires, which was already true (no logout list). Only valid tokens are kept, at most 10,000.
