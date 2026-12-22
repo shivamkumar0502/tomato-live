@@ -64,6 +64,10 @@ stream.addEventListener('end', () => stream.close());
 3. Check `https://<your-app>.onrender.com/health`.
 4. Run one full order against it: `npm run smoke -- https://<your-app>.onrender.com`
 
+## Checking the AI
+
+`node --env-file=.env scripts/ai-check.js` times real Gemini calls with your key. Support answers from rules if the AI takes more than 8 s in total.
+
 ## Known issues
 
 **HTTP/2 clients on Render.** Node 26's `fetch` talks HTTP/2 to Render. While a tracking stream is open on that connection, Render's edge holds back the body of a POST sent on the same connection until the stream closes. GET requests and HTTP/1.1 clients (curl, Python `requests`, Postman, browsers' separate requests) are not affected. Found with `npm run smoke`, which now uses HTTP/1.1; `SMOKE_HTTP2=1` shows the problem. The server itself handles both.
@@ -101,3 +105,4 @@ Needs Redis running. The first run downloads a MongoDB binary for the in-memory 
 | 22 Dec | Claude | Generated Day 5: live tracking, ETA, webhook replay handling, Render blueprint |
 | 22 Dec | Claude | Generated the smoke test script, and traced a stuck request on the live server to HTTP/2 |
 | 22 Dec | Claude | Generated Day 6: AI support with Gemini tool calls, rule fallback, delay classification |
+| 22 Dec | Claude | Traced slow AI answers on the live server to model thinking time; added timing script |

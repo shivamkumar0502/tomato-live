@@ -139,3 +139,17 @@ test('status check catches false claims but allows "not delivered yet"', () => {
   assert.equal(contradictsStatus('It will be delivered soon.', 'PICKED_UP'), false);
   assert.equal(contradictsStatus('Your order was delivered.', 'DELIVERED'), false);
 });
+
+test('a slow AI gives up within the budget and the rules answer', async () => {
+  const { createLlm: make } = await import('../src/modules/support/llm.js');
+  const slow = http.createServer(() => {}); // never answers
+  await new Promise((resolve) => slow.listen(0, resolve));
+  const llm = make({ apiKey: 'k', baseUrl: `http://localhost:${slow.address().port}`, model: 'm', timeoutMs: 300 });
+  const app = createApp({ config: testConfig, locations: store.locations, events: noEvents, llm, pingMongo: ping, pingRedis: ping });
+  const started = Date.now();
+  const res = await ask(app, 'Where is my order?');
+  assert.equal(res.body.answered_by, 'rules');
+  assert.ok(Date.now() - started < 3000);
+  slow.closeAllConnections();
+  slow.close();
+});

@@ -11,6 +11,7 @@ const schema = z.object({
   // AI support. Without a key, answers come from rules instead.
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default('gemini-3.8-flash'),
+  GEMINI_REASONING: z.enum(['none', 'minimal', 'low', 'medium', 'high']).default('minimal'),
   GEMINI_BASE_URL: z.url().default('https://generativelanguage.googleapis.com/v1beta/openai/'),
   DISPATCH_RADIUS_KM: z.coerce.number().positive().max(50).default(5),
   // z.coerce.boolean() would turn the text "false" into true, so compare text.
