@@ -16,6 +16,11 @@ test('health is 200 when both stores answer', async () => {
   assert.deepEqual(res.body, { status: 'ok', mongo: 'up', redis: 'up', version: 'local' });
 });
 
+test('liveness answers without checking the stores', async () => {
+  const res = await request(createApp({ config, pingMongo: down, pingRedis: down })).get('/health/live');
+  assert.equal(res.status, 200);
+});
+
 test('health is 503 when Redis is down', async () => {
   const res = await request(createApp({ config, pingMongo: up, pingRedis: down })).get('/health');
   assert.equal(res.status, 503);

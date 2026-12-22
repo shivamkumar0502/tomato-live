@@ -2,7 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { createTracker } from '../src/modules/tracking/tracker.js';
-import { createRateLimiter } from '../src/middleware/rateLimit.js';
+import { createRateLimiter, memoryCounter } from '../src/middleware/rateLimit.js';
 import { runLoad } from '../scripts/load.js';
 import { startDispatch, startLocations, startMongo, stopMongo, testConfig } from './helpers.js';
 
@@ -19,7 +19,7 @@ before(async () => {
   const tracker = createTracker({ events: store.events, locations: store.locations });
   server = createApp({
     config, locations: store.locations, events: store.events, dispatch, tracker,
-    limiter: createRateLimiter(store.redis, { prefix: `test:rate:${Math.random()}:` }), pingMongo: ping, pingRedis: ping,
+    limiter: createRateLimiter(memoryCounter()), pingMongo: ping, pingRedis: ping,
   }).listen(0);
 });
 after(async () => {

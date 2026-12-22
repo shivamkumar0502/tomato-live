@@ -175,12 +175,12 @@ Ops sees all late orders and a count per code at `GET /api/support/delays`. The 
 
 ## Rate limiting
 
-A fixed window per minute in Redis: `INCR rate:<name>:<caller>:<minute>` with an expiry, so every server shares one count.
+A fixed window per minute, counted in the server's memory by default (`RATE_LIMIT_STORE=memory`). With more than one server, `RATE_LIMIT_STORE=redis` keeps one shared count (`INCR rate:<name>:<caller>:<minute>`), at the cost of a Redis round trip per request; profiling showed that cost, and one server runs here.
 
 - **By user, not by IP.** The judges' simulator runs 100 riders from one machine; an IP limit would block all of them together.
 - **Generous.** A rider pings every 5 s and polls offers about once a second, well under 600 a minute.
 - **Login and register by IP**, 20 a minute, against password guessing.
-- **Fails open.** If Redis cannot be reached, requests go through.
+- **Fails open.** If counting fails, requests go through.
 - Trade-off: a fixed window allows a burst at the edge of two minutes. A sliding window is fairer but costs more Redis work per request.
 
 ## Performance on the free plan
@@ -194,3 +194,10 @@ Render's free instance gets 0.15 CPU. Profiling the full judges' load (100 rider
 Fix: the key is made once, and a verified token is remembered until it expires. Riders send the same token every second, so most checks now cost nothing. Same load: **12.9 s of CPU, 36% less**.
 
 Trade-off of the cache: a token stays valid until it expires, which was already true (no logout list). Only valid tokens are kept, at most 10,000.
+
+Second round, from the same profile:
+
+- Order reads use `.lean()`: plain objects instead of full Mongoose documents.
+- Rate limits are counted in memory instead of Redis: one network round trip less per request.
+- Render checks `/health/live`, which answers at once. `/health` pings MongoDB and Redis, and under heavy load could take over 2 s; Render then restarted a server that was only busy, which showed up as bursts of 502.
+- The database moved next to the server (see README, Deploy): MongoDB in Mumbai and the server in Singapore added a sea crossing to every query, and a transaction makes several.

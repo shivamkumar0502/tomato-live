@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ORDER_STATUSES } from '../../models/index.js';
+import { ORDER_STATUSES, orderView } from '../../models/index.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
 import { objectId, point, withAliases } from '../../lib/validation.js';
 import { changeStatus, createOrder, getOrderFor } from './service.js';
@@ -46,13 +46,13 @@ export function orderRoutes({ config, dispatch, events }) {
 
   router.get('/:id', async (req, res) => {
     const { id } = params.parse(req.params);
-    res.json(await getOrderFor(req.user, id));
+    res.json(orderView(await getOrderFor(req.user, id)));
   });
 
   router.post('/:id/status', async (req, res) => {
     const { id } = params.parse(req.params);
     const { status } = statusSchema.parse(req.body);
-    res.json(await changeStatus({ user: req.user, orderId: id, to: status, dispatch, events }));
+    res.json(orderView(await changeStatus({ user: req.user, orderId: id, to: status, dispatch, events })));
   });
 
   return router;

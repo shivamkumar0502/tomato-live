@@ -34,8 +34,9 @@ orderSchema.index({ customerId: 1, idempotencyKey: 1 }, { unique: true });
 orderSchema.index({ status: 1, riderId: 1, offerId: 1, lastTriedAt: 1 });
 
 // What the API shows. Listed field by field, so a new internal field never leaks out.
-orderSchema.set('toJSON', {
-  transform: (order) => ({
+// Works on a full Mongoose document and on a plain object from .lean().
+export function orderView(order) {
+  return {
     id: String(order._id),
     status: order.status,
     total: order.total,
@@ -47,7 +48,8 @@ orderSchema.set('toJSON', {
     drop: order.dropLocation?.lat == null ? null : { lat: order.dropLocation.lat, lng: order.dropLocation.lng },
     history: order.history.map(({ status, at }) => ({ status, at })),
     created_at: order.createdAt,
-  }),
-});
+  };
+}
+orderSchema.set('toJSON', { transform: orderView });
 
 export const Order = mongoose.model('Order', orderSchema);

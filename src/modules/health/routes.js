@@ -17,6 +17,12 @@ async function check(ping) {
 
 export function healthRoutes({ pingMongo, pingRedis }) {
   const router = Router();
+
+  // For the host's health check. Answers at once, without touching MongoDB or Redis.
+  // Under heavy load /health below could take over 2 s, and the host would restart
+  // a server that was only busy, turning slow answers into errors.
+  router.get('/health/live', (_req, res) => res.json({ status: 'ok' }));
+
   router.get('/health', async (_req, res) => {
     const [mongo, redis] = await Promise.all([check(pingMongo), check(pingRedis)]);
     const ok = mongo === 'up' && redis === 'up';
