@@ -25,9 +25,11 @@ export function paymentRoutes({ config }) {
     const { type } = eventSchema.parse(req.body);
     if (type !== 'payment.succeeded') return res.json({ received: true, ignored: true });
 
-    // A repeat gets 200 but changes nothing. An error would make the provider keep retrying.
+    // The brief asks for replayed webhooks to be rejected. A repeat changes nothing
+    // and gets 409, so the caller can see it was not processed again.
     const { duplicate } = await recordPayment(paymentSchema.parse(req.body));
-    res.json({ received: true, duplicate });
+    if (duplicate) throw new AppError(409, 'WEBHOOK_REPLAYED', 'This event was already processed');
+    res.json({ received: true });
   });
 
   return router;

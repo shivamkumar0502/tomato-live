@@ -4,22 +4,28 @@ import { connectMongo, closeMongo, pingMongo } from './db/mongo.js';
 import { createRedis } from './db/redis.js';
 import { createDispatch } from './modules/dispatch/dispatch.js';
 import { createOfferBoard } from './modules/dispatch/offerBoard.js';
+import { createEvents } from './lib/events.js';
+import { createTracker } from './modules/tracking/tracker.js';
 import { createLocationStore, startSweeper } from './modules/riders/locationStore.js';
 
 const config = loadConfig();
 await connectMongo(config.MONGO_URL);
 const redis = createRedis(config.REDIS_URL);
+const subscriber = redis.duplicate(); // a connection in subscribe mode can do nothing else
+const events = createEvents({ publisher: redis, subscriber });
 const locations = createLocationStore(redis);
+const tracker = createTracker({ events, locations });
 const stopSweeper = startSweeper(locations);
 const dispatch = createDispatch({
   redisUrl: config.REDIS_URL,
   locations,
   board: createOfferBoard(redis),
+  events,
   radiusKm: config.DISPATCH_RADIUS_KM,
 });
 dispatch.start();
 
-const app = createApp({ config, locations, dispatch, pingMongo, pingRedis: () => redis.ping() });
+const app = createApp({ config, locations, dispatch, events, tracker, pingMongo, pingRedis: () => redis.ping() });
 const server = app.listen(config.PORT, () => console.log(`Tomato Live on port ${config.PORT}`));
 
 // The host sends SIGTERM on every deploy. Finish open requests, then exit.
@@ -29,9 +35,11 @@ async function shutdown() {
   stopping = true;
   setTimeout(() => process.exit(1), 10_000).unref();
   stopSweeper();
+  await tracker.closeAll(); // open streams would otherwise keep the server from closing
   await new Promise((resolve) => server.close(resolve));
   await dispatch.stop();
   redis.disconnect();
+  subscriber.disconnect();
   await closeMongo();
   process.exit(0);
 }

@@ -2,6 +2,7 @@ import express from 'express';
 import { healthRoutes } from './modules/health/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
+import { trackingRoutes } from './modules/tracking/routes.js';
 import { paymentRoutes } from './modules/payments/routes.js';
 import { riderRoutes } from './modules/riders/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
@@ -25,6 +26,7 @@ export function createApp(deps) {
 
   app.use(healthRoutes(deps));
   app.use('/api/auth', authRoutes(deps));
+  app.use('/api/orders', trackingRoutes(deps)); // before orderRoutes, which needs a header token
   app.use('/api/orders', orderRoutes(deps));
   app.use('/api/riders', riderRoutes(deps));
   app.use('/api/payments', paymentRoutes(deps));

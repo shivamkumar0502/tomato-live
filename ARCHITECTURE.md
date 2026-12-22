@@ -1,6 +1,6 @@
 # Architecture
 
-One deployable with separate modules. Built so far: auth, orders, payments, rider locations, dispatch, eval hooks.
+One deployable with separate modules. Built so far: auth, orders, payments, rider locations, dispatch, live tracking, eval hooks.
 
 ```mermaid
 flowchart LR
@@ -52,7 +52,9 @@ An admin can make any legal move.
 
 1. Check the HMAC over the raw request bytes, then the signed timestamp (5 minutes at most).
 2. In one transaction, save the event id and mark the order as paid.
-3. A repeated event id breaks a unique index. It gets `200 {"duplicate": true}` and changes nothing.
+3. A repeated event id breaks a unique index. It is rejected with `409 WEBHOOK_REPLAYED` and changes nothing.
+
+`amount` is accepted in rupees or paise, because the brief does not say which.
 
 A wrong amount rolls everything back, so a corrected retry still works. Payment does not accept the order; it only allows the restaurant to. Refunds for a paid order that is cancelled are not modelled.
 
@@ -107,3 +109,25 @@ The accept filter includes `expiresAt > now`, so it fails with `409 OFFER_EXPIRE
 - **The queue is lost** (Redis restart): MongoDB still knows which orders wait. A sweep every 5 seconds finds them, and offers that should have expired.
 - **No rider is free:** the order waits, and is tried again by the sweep and whenever a slot is freed.
 - **Everyone was asked:** start again with the rider who was asked the longest ago.
+
+## Live tracking
+
+```mermaid
+flowchart LR
+  Rider -->|ping every 5 s| API
+  API -->|publish rider:id| PubSub[(Redis pub/sub)]
+  API -->|publish order:id on status change| PubSub
+  PubSub --> Tracker
+  Tracker -->|SSE: status, location, eta| Customer
+```
+
+- **SSE, not WebSocket.** Updates only flow from server to customer, SSE works over plain HTTP, and the browser reconnects by itself.
+- **Redis pub/sub between them.** With more than one server, a ping that lands on one server still reaches a customer connected to another.
+- **No missed updates.** The tracker subscribes first, then reads the order, so a change in between arrives as an event.
+- **A stream follows its rider** from the moment one is assigned, and closes itself when the order is delivered or cancelled.
+
+### ETA
+
+`distance x 1.3 (roads are not straight) / 20 km/h`. Before pickup the distance is rider to restaurant plus restaurant to customer. When there is no honest number (no rider yet, rider location unknown) `eta_seconds` is `null` and `reason` says why, rather than a guess.
+
+Trade-off: no traffic or road data. A routing API would be more accurate, but adds a paid dependency and a network call per ping.

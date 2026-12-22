@@ -1,0 +1,34 @@
+# Render Blueprint: Dashboard > New > Blueprint > pick this repo.
+# Creates the app and its Redis together. Render asks for MONGO_URL once.
+services:
+  - type: web
+    name: tomato-live
+    runtime: node
+    plan: free
+    region: singapore # closest to India; put the Atlas cluster nearby (Mumbai or Singapore)
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGO_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test # given in the brief, so the judges can sign events
+      - key: EVAL_ENABLED
+        value: "true"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: tomato-redis
+    plan: free
+    region: singapore
+    ipAllowList: [] # only the app can reach it, not the internet
+    maxmemoryPolicy: noeviction # the queue must never lose jobs to make room

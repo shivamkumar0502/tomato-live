@@ -23,6 +23,7 @@ curl localhost:3000/health
 | `POST /api/auth/login` | Anyone | `{email, password}` |
 | `GET /api/auth/me` | Logged in | |
 | `POST /api/orders` + `Idempotency-Key` header | Customer | `{restaurant_id, items: [{name, qty, price}], drop: {lat, lng}}` (`drop` is optional) |
+| `GET /api/orders/:id/track` | People on the order, admin | Server-Sent Events. Token as header or `?access_token=` |
 | `GET /api/orders/:id` | People on the order, admin | |
 | `POST /api/orders/:id/status` | Depends on the move | `{status}` |
 | `POST /api/payments/webhook` | Payment provider, signed with `X-Signature` | See the problem statement |
@@ -36,6 +37,29 @@ curl localhost:3000/health
 Send the token as `Authorization: Bearer <token>`. Every error looks like `{"error": {"code", "message"}}`.
 
 Demo logins, one per role: `DEMO_PASSWORD=choose-one npm run seed`
+
+## Live tracking
+
+```js
+const stream = new EventSource(`/api/orders/${id}/track?access_token=${token}`);
+stream.addEventListener('status', (e) => console.log(JSON.parse(e.data)));
+stream.addEventListener('location', (e) => console.log(JSON.parse(e.data)));
+stream.addEventListener('eta', (e) => console.log(JSON.parse(e.data)));
+stream.addEventListener('end', () => stream.close());
+```
+
+| Event | Data |
+|---|---|
+| `status` | `{status, rider_id, at}` |
+| `location` | `{lat, lng, at}` of the assigned rider |
+| `eta` | `{phase, eta_seconds, eta_at, distance_km}`, or `eta_seconds: null` with a `reason` |
+| `end` | Sent when the order is delivered or cancelled; the stream then closes |
+
+## Deploy
+
+1. Render: **New > Blueprint**, pick this repo. `render.yaml` creates the app and Redis.
+2. Paste your Atlas `MONGO_URL` when asked. In Atlas, allow access from `0.0.0.0/0`.
+3. Check `https://<your-app>.onrender.com/health`.
 
 ## Tests
 
@@ -54,7 +78,7 @@ Needs Redis running. The first run downloads a MongoDB binary for the in-memory 
 | M2 Order state machine, idempotent creation | Done |
 | M3 Rider locations | Done |
 | M4 Dispatch | Done |
-| M5 Live tracking and ETA | Planned |
+| M5 Live tracking and ETA | Done |
 | M6 Payment webhook | Done |
 | M7 AI support | Planned |
 | G1 Integration tests for dispatch races | Done, `test/dispatch.test.js` |
@@ -67,3 +91,4 @@ Needs Redis running. The first run downloads a MongoDB binary for the in-memory 
 | 21 Dec | Claude | Generated Day 2: auth, orders, state machine, eval hook, CI and tests |
 | 21 Dec | Claude | Generated Day 3: payment webhook, rider locations, offline sweep and tests |
 | 21 Dec | Claude | Generated Day 4: dispatch queue, offers, expiry and race tests |
+| 22 Dec | Claude | Generated Day 5: live tracking, ETA, webhook replay handling, Render blueprint |

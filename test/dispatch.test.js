@@ -15,7 +15,7 @@ let city = 0;
 
 before(async () => {
   await startMongo();
-  server = createApp({ config: testConfig, locations: store.locations, dispatch, pingMongo: ping, pingRedis: ping }).listen(0);
+  server = createApp({ config: testConfig, locations: store.locations, events: store.events, dispatch, pingMongo: ping, pingRedis: ping }).listen(0);
 });
 after(async () => {
   server?.close();

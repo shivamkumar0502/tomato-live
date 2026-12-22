@@ -4,6 +4,7 @@ import { connectMongo, closeMongo } from '../src/db/mongo.js';
 import { createRedis } from '../src/db/redis.js';
 import { createDispatch } from '../src/modules/dispatch/dispatch.js';
 import { createOfferBoard } from '../src/modules/dispatch/offerBoard.js';
+import { createEvents } from '../src/lib/events.js';
 import { createLocationStore } from '../src/modules/riders/locationStore.js';
 
 export const testConfig = {
@@ -32,19 +33,23 @@ export function startLocations() {
   const redis = createRedis(redisUrl);
   const prefix = `test:${randomUUID()}:`;
   const locations = createLocationStore(redis, { prefix });
+const subscriber = redis.duplicate();
+  const events = createEvents({ publisher: redis, subscriber, prefix: `${prefix}events:` });
   const stop = async () => {
     await redis.del(`${prefix}geo`, `${prefix}seen`);
     redis.disconnect();
+    subscriber.disconnect();
   };
-  return { redis, locations, stop };
+    return { redis, events, locations, stop };
 }
 
 // The real queue and worker, on keys of their own.
-export function startDispatch({ redis, locations }, options) {
+export function startDispatch({ redis, events, locations }, options) {
   const id = randomUUID();
   const dispatch = createDispatch({
     redisUrl,
     locations,
+    events,
     board: createOfferBoard(redis, { prefix: `test:${id}:offers:` }),
     prefix: `test-${id}`,
     ...options,
