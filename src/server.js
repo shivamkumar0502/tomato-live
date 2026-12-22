@@ -6,7 +6,7 @@ import { createDispatch } from './modules/dispatch/dispatch.js';
 import { createOfferBoard } from './modules/dispatch/offerBoard.js';
 import { createEvents } from './lib/events.js';
 import { createLlm } from './modules/support/llm.js';
-import { createRateLimiter } from './middleware/rateLimit.js';
+import { createRateLimiter, memoryCounter, redisCounter } from './middleware/rateLimit.js';
 import { createTracker } from './modules/tracking/tracker.js';
 import { createLocationStore, startSweeper } from './modules/riders/locationStore.js';
 
@@ -29,7 +29,7 @@ const dispatch = createDispatch({
 });
 dispatch.start();
 
-const app = createApp({ config, locations, dispatch, events, tracker, llm, limiter: createRateLimiter(redis), pingMongo, pingRedis: () => redis.ping() });
+const app = createApp({ config, locations, dispatch, events, tracker, llm, limiter: createRateLimiter(config.RATE_LIMIT_STORE === 'redis' ? redisCounter(redis) : memoryCounter()), pingMongo, pingRedis: () => redis.ping() });
 const server = app.listen(config.PORT, () => console.log(`Tomato Live on port ${config.PORT}`));
 
 // The host sends SIGTERM on every deploy. Finish open requests, then exit.

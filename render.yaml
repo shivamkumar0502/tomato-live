@@ -8,7 +8,7 @@ services:
     region: singapore # closest to India; put the Atlas cluster nearby (Mumbai or Singapore)
     buildCommand: npm ci --omit=dev
     startCommand: npm start
-    healthCheckPath: /health
+    healthCheckPath: /health/live # instant; /health also checks MongoDB and Redis
     envVars:
       - key: NODE_VERSION
         value: "22"

@@ -1,25 +1,49 @@
 import { AppError } from './errors.js';
 import { readToken } from '../lib/token.js';
 
-// Counts requests per caller per minute in Redis (a "fixed window": the count
-// starts again at each new window). Same limit on every server, because the
-// count is shared, not kept in one process.
+// Where request counts are kept. Both count per key per window ("fixed window":
+// the count starts again at each new window).
 //
-// If Redis is unreachable, requests are let through: being slow to block abuse
-// is better than turning every customer away.
-export function createRateLimiter(redis, { prefix = 'rate:' } = {}) {
+// memoryCounter: in this process. No network call, so the cheapest. Right while one
+//   server runs; with several, each would allow the full limit.
+// redisCounter: shared by every server, one Redis round trip per request.
+// Measured under load, the Redis call was a visible part of CPU, so memory is the default.
+export function memoryCounter() {
+  const counts = new Map();
+  let lastSweep = 0;
+  return (key, windowSec, now) => {
+    if (now - lastSweep > windowSec) {
+      // Forget past windows, so the map does not grow forever.
+      lastSweep = now;
+      const current = Math.floor(now / windowSec);
+      for (const k of counts.keys()) if (!k.endsWith(`:${current}`)) counts.delete(k);
+    }
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return count;
+  };
+}
+
+export function redisCounter(redis) {
+  return async (key, windowSec) => {
+    const results = await redis.multi().incr(key).expire(key, windowSec + 5).exec();
+    if (results[0][0]) throw results[0][0];
+    return results[0][1];
+  };
+}
+
+// If counting fails, requests are let through: being slow to block abuse is
+// better than turning every customer away.
+export function createRateLimiter(counter, { prefix = 'rate:' } = {}) {
   return function limit({ name, max, windowSec = 60, key, skip = () => false }) {
     return async (req, res, next) => {
       if (skip(req)) return next();
       const now = Math.floor(Date.now() / 1000);
       const window = Math.floor(now / windowSec);
-      const redisKey = `${prefix}${name}:${key(req)}:${window}`;
 
       let count;
       try {
-        const results = await redis.multi().incr(redisKey).expire(redisKey, windowSec + 5).exec();
-        if (results[0][0]) throw results[0][0];
-        count = results[0][1];
+        count = await counter(`${prefix}${name}:${key(req)}:${window}`, windowSec, now);
       } catch (err) {
         console.error('rate limit check failed, letting the request through:', err.message);
         return next();
