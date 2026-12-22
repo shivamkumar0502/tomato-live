@@ -86,7 +86,15 @@ export async function runLoad(base, {
   const delivered = new Set();
   let running = true;
 
-  const spot = (i) => ({ lat: near.lat + ((i % 10) - 5) * 0.001, lng: near.lng + (Math.floor(i / 10) - 5) * 0.001 });
+  // Each rider circles slowly around their own start point (about 200 m), so the
+  // server sees moving riders, not parked ones.
+  const spot = (i) => {
+    const angle = Date.now() / 60_000 + i;
+    return {
+      lat: near.lat + ((i % 10) - 5) * 0.001 + 0.002 * Math.sin(angle),
+      lng: near.lng + (Math.floor(i / 10) - 5) * 0.001 + 0.002 * Math.cos(angle),
+    };
+  };
 
   async function ride(rider, i) {
     let lastPing = 0;
