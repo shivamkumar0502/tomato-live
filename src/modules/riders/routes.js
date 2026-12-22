@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../middleware/errors.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { riderTopic } from '../../lib/events.js';
 import { objectId, riderPoint } from '../../lib/validation.js';
 
 const params = z.object({ id: objectId });
@@ -19,7 +20,7 @@ const nearbySchema = z.object({
   radius_km: z.coerce.number().positive().max(50).default(5),
 });
 
-export function riderRoutes({ config, locations, dispatch }) {
+export function riderRoutes({ config, locations, dispatch, events }) {
   const router = Router();
   router.use(requireAuth(config.JWT_SECRET));
 
@@ -35,6 +36,8 @@ export function riderRoutes({ config, locations, dispatch }) {
     checkSelf(req, id);
     const position = riderPoint.parse(req.body);
     await locations.save([{ id, ...position }]);
+    // Anyone tracking an order this rider carries sees the move straight away.
+    await events.publish(riderTopic(id), { ...position, at: new Date() });
     res.json({ rider_id: id, online: true, location: position });
   });
 

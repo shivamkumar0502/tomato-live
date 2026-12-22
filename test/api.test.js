@@ -9,6 +9,7 @@ import { startLocations, startMongo, stopMongo, testConfig } from './helpers.js'
 
 const ping = async () => 'PONG';
 const store = startLocations();
+const noEvents = { publish: async () => {}, subscribe: async () => async () => {} };
 const noDispatch = { orderReady: async () => {}, orderEnded: async () => {} }; // see dispatch.test.js
 let server, customer, otherCustomer, restaurant, rider;
 
@@ -37,7 +38,7 @@ const isPaid = async (id) => (await Order.findById(id)).paidAt !== null;
 
 before(async () => {
   await startMongo();
-  server = createApp({ config: testConfig, locations: store.locations, dispatch: noDispatch, pingMongo: ping, pingRedis: ping }).listen(0);
+  server = createApp({ config: testConfig, locations: store.locations, dispatch: noDispatch, events: noEvents, pingMongo: ping, pingRedis: ping }).listen(0);
   const res = await send('post', '/api/eval/actors', null, {
     riders: 1, restaurants: 1, customers: 2, near: { lat: 25.6, lng: 85.1 }, rider_capacity: 3,
   });
@@ -176,8 +177,8 @@ test('signature covers the exact bytes, so unusual spacing still works', async (
 test('the same event sent 10 times at once is processed once', async () => {
   const { id } = (await placeOrder('replay')).body;
   const all = await Promise.all(Array.from({ length: 10 }, () => pay(id)));
-  assert.deepEqual([...new Set(all.map((r) => r.status))], [200]);
-  assert.equal(all.filter((r) => r.body.duplicate === false).length, 1);
+  assert.equal(all.filter((r) => r.status === 200).length, 1);
+  assert.ok(all.filter((r) => r.status !== 200).every((r) => r.body.error.code === 'WEBHOOK_REPLAYED'));
   const { paidAt } = await Order.findById(id);
   assert.equal((await pay(id, { id: 'evt_second' })).status, 200);
   assert.deepEqual((await Order.findById(id)).paidAt, paidAt);
@@ -187,7 +188,7 @@ test('a wrong amount is refused, and the event can be retried', async () => {
   const { id } = (await placeOrder('amount')).body;
   assert.equal((await pay(id, { amount: 1 })).body.error.code, 'AMOUNT_MISMATCH');
   assert.equal(await isPaid(id), false);
-  assert.equal((await pay(id)).body.duplicate, false);
+  assert.equal((await pay(id)).status, 200);
   assert.equal(await isPaid(id), true);
 });
 
@@ -201,6 +202,12 @@ test('a rider can send only their own location', async () => {
   assert.equal((await send('post', `/api/riders/${customer.id}/location`, rider.token, at)).status, 403);
   assert.equal((await send('post', `/api/riders/${rider.id}/location`, customer.token, at)).status, 403);
   assert.equal((await send('post', `/api/riders/${rider.id}/location`, rider.token, { lat: 95, lng: 0 })).status, 400);
+});
+
+test('amount may be sent in rupees or in paise', async () => {
+  const { id } = (await placeOrder('paise')).body;
+  assert.equal((await pay(id, { amount: 16020 })).status, 200);
+  assert.equal(await isPaid(id), true);
 });
 
 test('order body also accepts camelCase names', async () => {

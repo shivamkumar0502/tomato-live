@@ -2,6 +2,7 @@ import { Queue, Worker } from 'bullmq';
 import { Offer, Order, User } from '../../models/index.js';
 import { acceptOffer, createOffer, expireOffer, hasFreeSlot } from './offers.js';
 import { rankRiders } from './rank.js';
+import { orderEvent, orderTopic } from '../../lib/events.js';
 
 export const OFFER_TTL_MS = 30_000;
 
@@ -13,6 +14,7 @@ export function createDispatch({
   redisUrl,
   locations,
   board,
+  events,
   radiusKm = 5,
   ttlMs = OFFER_TTL_MS,
   sweepEveryMs = 5000,
@@ -127,6 +129,7 @@ export function createDispatch({
     async accept({ riderId, offerId }) {
       const order = await acceptOffer({ riderId, offerId });
       await board.remove(riderId, offerId).catch(() => {}); // already accepted, this is only tidying
+      await events.publish(orderTopic(order._id), orderEvent(order));
       return order;
     },
 

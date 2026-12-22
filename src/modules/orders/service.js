@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import { Order, User } from '../../models/index.js';
 import { cancelPendingOffer, releaseSlot } from '../dispatch/offers.js';
+import { orderEvent, orderTopic } from '../../lib/events.js';
 import { AppError } from '../../middleware/errors.js';
 import { checkTransition, isFinal } from './stateMachine.js';
 
@@ -53,7 +54,7 @@ export async function getOrderFor(user, orderId) {
   return order;
 }
 
-export async function changeStatus({ user, orderId, to, dispatch }) {
+export async function changeStatus({ user, orderId, to, dispatch, events }) {
   const current = await getOrderFor(user, orderId);
   checkTransition(current, to, user.role);
 
@@ -82,6 +83,7 @@ export async function changeStatus({ user, orderId, to, dispatch }) {
 
   if (!updated) throw new AppError(409, 'CONFLICT', 'Order was changed by someone else, load it again');
 
+  await events.publish(orderTopic(orderId), orderEvent(updated));
   // Only puts a job on the queue. Finding a rider never happens inside this request.
   if (to === 'READY') await dispatch.orderReady(orderId);
   if (isFinal(to)) await dispatch.orderEnded(cancelledOffer);

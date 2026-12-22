@@ -2,9 +2,12 @@ import { AppError } from './errors.js';
 import { readToken } from '../lib/token.js';
 
 // 401 = we don't know who you are. 403 = we know, but you may not do this.
-export function requireAuth(secret) {
+export function requireAuth(secret, { allowQueryToken = false } = {}) {
   return (req, _res, next) => {
-    const [scheme, token] = (req.get('authorization') ?? '').split(' ');
+    let [scheme, token] = (req.get('authorization') ?? '').split(' ');
+    if (!token && allowQueryToken && typeof req.query.access_token === 'string') {
+      [scheme, token] = ['bearer', req.query.access_token];
+    }
     if (scheme.toLowerCase() !== 'bearer' || !token) {
       throw new AppError(401, 'UNAUTHENTICATED', 'Send a token as "Authorization: Bearer <token>"');
     }
