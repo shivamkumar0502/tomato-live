@@ -34,6 +34,7 @@ curl localhost:3000/health
 | `GET /api/riders/nearby?lat=&lng=&radius_km=` | Admin | |
 | `POST /api/support/ask` | People on the order, admin | `{order_id, question}` |
 | `GET /api/support/delays` | Admin | Late active orders and a count per reason |
+| `GET /docs` | Anyone | Interactive API docs; the spec is at `/openapi.json` |
 | `POST /api/eval/actors` | Test hook, needs `EVAL_ENABLED=true` | See the problem statement |
 
 Send the token as `Authorization: Bearer <token>`. Every error looks like `{"error": {"code", "message"}}`.
@@ -63,6 +64,14 @@ stream.addEventListener('end', () => stream.close());
 2. Paste your Atlas `MONGO_URL` when asked. In Atlas, allow access from `0.0.0.0/0`.
 3. Check `https://<your-app>.onrender.com/health`.
 4. Run one full order against it: `npm run smoke -- https://<your-app>.onrender.com`
+
+## Load test
+
+`npm run load -- https://<your-app>.onrender.com` runs the judges' scenario: 100 riders, 300 orders in 2 minutes. It reports latency per endpoint and checks that no order got two riders and no rider went over capacity. It adds about 140 users and 300 orders to the database each run.
+
+## Rate limits
+
+600 requests a minute per user (by token, so many riders on one network each get their own), and 20 a minute per IP on login and register. Over the limit: `429` with `Retry-After`. The payment webhook and the eval hook are not limited. Counts live in Redis; if Redis is down, requests are let through.
 
 ## Checking the AI
 
@@ -106,3 +115,4 @@ Needs Redis running. The first run downloads a MongoDB binary for the in-memory 
 | 22 Dec | Claude | Generated the smoke test script, and traced a stuck request on the live server to HTTP/2 |
 | 22 Dec | Claude | Generated Day 6: AI support with Gemini tool calls, rule fallback, delay classification |
 | 22 Dec | Claude | Traced slow AI answers on the live server to model thinking time; added timing script |
+| 23 Dec | Claude | Generated Day 7: OpenAPI docs, rate limiting, load test script |
